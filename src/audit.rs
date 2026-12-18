@@ -1,4 +1,4 @@
-//! Append-only shell audit log at `<workdir>/.lightrs/audit.log` (JSONL).
+//! Append-only shell audit log at `<workdir>/.freeloop/audit.log` (JSONL).
 //!
 //! One record per `run_command` decision: `auto` (no approval needed),
 //! `approved` / `approved_bypass` (interactive y, with/without allowlist
@@ -25,7 +25,7 @@ pub fn log_shell(workdir: &Path, command: &str, decision: &str, result: &str) {
         "decision": decision,
         "result": crate::tools::redact::redact_secrets(result),
     });
-    let Some(dir) = crate::tools::ensure_lightrs_dir(workdir) else {
+    let Some(dir) = crate::tools::ensure_freeloop_dir(workdir) else {
         return;
     };
     let log = dir.join("audit.log");
@@ -53,10 +53,10 @@ mod tests {
 
     #[test]
     fn writes_jsonl_record() {
-        let dir = std::env::temp_dir().join(format!("lightrs-audit-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-audit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         log_shell(&dir, "rm -rf target", "denied", "error: user denied shell command");
-        let text = std::fs::read_to_string(dir.join(".lightrs/audit.log")).unwrap();
+        let text = std::fs::read_to_string(dir.join(".freeloop/audit.log")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         let v: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
         assert_eq!(v["decision"], "denied");
@@ -65,10 +65,10 @@ mod tests {
 
     #[test]
     fn redacts_secrets_in_command() {
-        let dir = std::env::temp_dir().join(format!("lightrs-audit2-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-audit2-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         log_shell(&dir, "export API_KEY=sk-abcdefghijklmnopqrstuvwx", "auto", "exit=0");
-        let text = std::fs::read_to_string(dir.join(".lightrs/audit.log")).unwrap();
+        let text = std::fs::read_to_string(dir.join(".freeloop/audit.log")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(text.contains("[REDACTED]"));
         assert!(!text.contains("abcdefghijklmnopqrstuvwx"));
@@ -76,15 +76,15 @@ mod tests {
 
     #[test]
     fn rotates_at_size_cap() {
-        let dir = std::env::temp_dir().join(format!("lightrs-audit3-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-audit3-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join(".lightrs")).unwrap();
+        std::fs::create_dir_all(dir.join(".freeloop")).unwrap();
         // Pre-seed an oversized log — next append must rotate it aside.
-        std::fs::write(dir.join(".lightrs/audit.log"), "x".repeat(260 * 1024)).unwrap();
+        std::fs::write(dir.join(".freeloop/audit.log"), "x".repeat(260 * 1024)).unwrap();
         log_shell(&dir, "ls", "auto", "exit=0");
-        let rotated = dir.join(".lightrs/audit.log.1");
+        let rotated = dir.join(".freeloop/audit.log.1");
         assert!(rotated.exists(), "oversized log not rotated");
-        let text = std::fs::read_to_string(dir.join(".lightrs/audit.log")).unwrap();
+        let text = std::fs::read_to_string(dir.join(".freeloop/audit.log")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(text.contains("\"decision\":\"auto\""));
         assert!(text.len() < 1024, "fresh log must hold only new records");
@@ -92,12 +92,12 @@ mod tests {
 
     #[test]
     fn redacts_secrets_in_result_head() {
-        let dir = std::env::temp_dir().join(format!("lightrs-audit4-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-audit4-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         // `env`-style output must not land in the log — command was already
         // covered; the result line needs the same treatment.
         log_shell(&dir, "env", "auto", "AWS_SECRET_ACCESS_KEY=abc123def456ghi");
-        let text = std::fs::read_to_string(dir.join(".lightrs/audit.log")).unwrap();
+        let text = std::fs::read_to_string(dir.join(".freeloop/audit.log")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(text.contains("[REDACTED]"), "log: {text}");
         assert!(!text.contains("abc123def456ghi"));

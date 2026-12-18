@@ -96,4 +96,10 @@ mod tests {
             "key=1"
         );
     }
+
+    #[test]
+    fn set_text_bails_on_empty() {
+        let err = set_text("").unwrap_err().to_string();
+        assert!(err.contains("nothing to copy"), "{err}");
+    }
 }

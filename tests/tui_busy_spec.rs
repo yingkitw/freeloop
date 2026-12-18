@@ -5,9 +5,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use lightrs::agent::Agent;
-use lightrs::provider::LlmClient;
-use lightrs::tools::ShellPolicy;
+use freeloop::agent::Agent;
+use freeloop::provider::LlmClient;
+use freeloop::tools::ShellPolicy;
 
 #[test]
 fn streaming_assistant_chars_zero_on_fresh_agent() {

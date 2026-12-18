@@ -5,10 +5,10 @@ mod support;
 
 use std::sync::Arc;
 
-use lightrs::agent::Agent;
-use lightrs::provider::LlmClient;
-use lightrs::tools::ShellPolicy;
-use lightrs::tui::AgentEvent;
+use freeloop::agent::Agent;
+use freeloop::provider::LlmClient;
+use freeloop::tools::ShellPolicy;
+use freeloop::tui::AgentEvent;
 use support::{serve_bodies, sse_calls, sse_text};
 use tokio::sync::{mpsc, watch};
 
@@ -23,7 +23,7 @@ fn ask_call(question: &str) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ask_user_routes_answer_through_ui_channel() {
     let (base, _reqs) = serve_bodies(vec![ask_call("which file?"), sse_text("using a.rs")]);
-    let dir = std::env::temp_dir().join(format!("lightrs-ask-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeloop-ask-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
 
     let client = LlmClient::new(base, "k".into(), "m".into());
@@ -78,7 +78,7 @@ async fn ask_user_routes_answer_through_ui_channel() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ask_user_routes_through_independent_acp_channel() {
     let (base, _reqs) = serve_bodies(vec![ask_call("which file?"), sse_text("using a.rs")]);
-    let dir = std::env::temp_dir().join(format!("lightrs-ask-acp-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeloop-ask-acp-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
 
     let client = LlmClient::new(base, "k".into(), "m".into());
@@ -123,7 +123,7 @@ async fn ask_user_routes_through_independent_acp_channel() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ask_user_fails_closed_headless() {
     let (base, _reqs) = serve_bodies(vec![ask_call("which?"), sse_text("ok")]);
-    let dir = std::env::temp_dir().join(format!("lightrs-ask-headless-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeloop-ask-headless-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
 
     let client = LlmClient::new(base, "k".into(), "m".into());

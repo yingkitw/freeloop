@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn bwrap_argv_shape() {
-        let dir = Path::new("/tmp/lightrs-work");
+        let dir = Path::new("/tmp/freeloop-work");
         let cfg = SandboxCfg {
             on: true,
             network: false,
@@ -221,7 +221,7 @@ mod tests {
         if !on_path("bwrap") {
             return;
         }
-        let dir = std::env::temp_dir().join(format!("lightrs-sbx-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-sbx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let cfg = SandboxCfg { on: true, ..Default::default() };
@@ -244,7 +244,7 @@ mod tests {
     #[test]
     fn seatbelt_actually_confines() {
         // Live check — spawn a real sandboxed write inside vs outside workdir.
-        let dir = std::env::temp_dir().join(format!("lightrs-sbx-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-sbx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let cfg = SandboxCfg { on: true, ..Default::default() };

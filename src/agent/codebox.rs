@@ -4,7 +4,7 @@
 //! worktree `<repo>-sandboxes/<name>`); a clean finish auto-merges via
 //! `codebox apply --delete`. Setup failures fall back to the parent's
 //! workdir; apply failures keep the sandbox for manual review.
-//! `LIGHTTRS_SUBAGENT_SANDBOX=0` disables the integration.
+//! `FREELOOP_SUBAGENT_SANDBOX=0` disables the integration.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -122,9 +122,9 @@ pub(crate) fn apply(workdir: &Path, name: &str) -> Result<String, String> {
     run(&bin, workdir, &["apply", name, "--delete"])
 }
 
-/// `LIGHTTRS_SUBAGENT_SANDBOX=0|false` opts out entirely.
+/// `FREELOOP_SUBAGENT_SANDBOX=0|false` opts out entirely.
 pub(crate) fn enabled() -> bool {
-    !std::env::var_os("LIGHTTRS_SUBAGENT_SANDBOX")
+    !std::env::var_os("FREELOOP_SUBAGENT_SANDBOX")
         .is_some_and(|v| v == "0" || v.eq_ignore_ascii_case("false"))
 }
 
@@ -152,7 +152,7 @@ mod tests {
             return;
         }
         let dir = std::env::temp_dir().join(format!(
-            "lightrs-cb-{}-{}",
+            "freeloop-cb-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn refresh_from_agent_updates_stream_chars() {
-        let dir = std::env::temp_dir().join(format!("lightrs-events-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-events-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn models_listed_sets_choices_and_renders() {
-        let dir = std::env::temp_dir().join(format!("lightrs-ev-models-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-ev-models-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());

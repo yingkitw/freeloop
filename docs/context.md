@@ -1,11 +1,11 @@
 # Context Management
 
-How lightrs bounds what it sends to the model, what it stores, and how to see it.
+How freeloop bounds what it sends to the model, what it stores, and how to see it.
 
 ## Why not send full history?
 
 Every model call pays for its input tokens — resending a whole conversation each
-step is the single biggest latency and cost driver in a coding agent. lightrs
+step is the single biggest latency and cost driver in a coding agent. freeloop
 therefore keeps two distinct views of the conversation:
 
 | Layer | What | Mutable? | Code |
@@ -20,7 +20,11 @@ The wire layer is **non-destructive**: `messages_for_api` returns a trimmed copy
 
 `wire::messages_for_api` builds the request payload:
 
-1. **System prompt** — always first, never dropped.
+1. **System prompt** — always first, never dropped. Before each request the
+   effective model name is **stamped** into the wire copy's system prompt
+   (`stamp_model_label` — `\n\nmodel: <name>`), following weak-model
+   escalation, `/model` switches, and fallback retries; the stored prompt
+   stays model-free.
 2. **Active-turn expansion** — `@file` contents and `$skill` bodies are appended
    to the *current* user message only. Older user messages keep their composer
    text but have legacy attachment blocks stripped (`strip_legacy_user_expansions`)

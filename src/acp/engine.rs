@@ -26,7 +26,7 @@ pub fn prompt_text(blocks: &[ContentBlock]) -> Result<String> {
             }
             other => {
                 return Err(anyhow!(
-                    "unsupported prompt block for lightrs: {:?}",
+                    "unsupported prompt block for freeloop: {:?}",
                     std::mem::discriminant(other)
                 ));
             }
@@ -88,7 +88,7 @@ pub async fn run_turn_v1(
                     }
                     ObserveEvent::ToolStart { name, arguments } => {
                         tool_index += 1;
-                        let id = format!("lightrs-tool-{tool_index}");
+                        let id = format!("freeloop-tool-{tool_index}");
                         let title = format!("{name} {}", truncate(arguments, 96));
                         let call = tool_call_start(id.clone(), name, arguments, title);
                         connection.send_notification(SessionNotification::new(
@@ -107,7 +107,7 @@ pub async fn run_turn_v1(
                         }
                     }
                     ObserveEvent::ToolEnd { body } => {
-                        let id = format!("lightrs-tool-{tool_index}");
+                        let id = format!("freeloop-tool-{tool_index}");
                         let preview = truncate(body, 2000);
                         // Tool errors reach the UI as `error:`-prefixed bodies;
                         // surface the same failure status over the wire.
@@ -130,7 +130,7 @@ pub async fn run_turn_v1(
                 }
                 Ok(())
             })() {
-                eprintln!("lightrs: session/update failed: {error:#}");
+                eprintln!("freeloop: session/update failed: {error:#}");
             }
         },
         cancel,
@@ -147,7 +147,7 @@ pub async fn run_turn_v1(
     // ACP's usage_update is context-window state, not a billing counter:
     // emit the post-turn estimate so clients can render live context pressure.
     if let Err(error) = send_usage_update(connection, session_id, &usage_agent).await {
-        eprintln!("lightrs: usage_update failed: {error:#}");
+        eprintln!("freeloop: usage_update failed: {error:#}");
     }
     result
 }
@@ -230,7 +230,7 @@ async fn ask_permission_v1(
         .content(content);
     let request = RequestPermissionRequest::new(
         session_id.clone(),
-        ToolCallUpdate::new("lightrs-write-approval", fields),
+        ToolCallUpdate::new("freeloop-write-approval", fields),
         vec![
             PermissionOption::new("allow", "Allow once", PermissionOptionKind::AllowOnce),
             PermissionOption::new("always", "Always allow", PermissionOptionKind::AllowAlways),
@@ -347,7 +347,7 @@ pub(crate) fn todo_items(
 }
 
 /// `todo_write` arguments → a `session/update` plan notification, when the
-/// args parse. lightrs keeps no priority — entries all map to `Medium`.
+/// args parse. freeloop keeps no priority — entries all map to `Medium`.
 pub fn plan_update(arguments: &str) -> Option<SessionUpdate> {
     let entries = todo_items(arguments)?
         .iter()
@@ -421,7 +421,7 @@ pub fn expand_slash_for_turn(text: &str, workdir: &Path, ui: &[crate::chat::UiMe
         .unwrap_or_else(|| text.to_string())
 }
 
-/// Map lightrs tool names to ACP `ToolKind` so clients can classify cards
+/// Map freeloop tool names to ACP `ToolKind` so clients can classify cards
 /// without parsing the title JSON.
 pub(crate) fn tool_kind_for_name(name: &str) -> ToolKind {
     match name {

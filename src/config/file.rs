@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::cli::ModelFlags;
 use crate::config::Provider;
-use crate::paths::lightrs_config_toml;
+use crate::paths::freeloop_config_toml;
 
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct FileConfig {
@@ -37,7 +37,7 @@ pub(crate) struct FileConfig {
     /// overlay granting itself `~/.ssh` read access is a consent violation.
     #[serde(default)]
     pub extra_read_dirs: Vec<String>,
-    /// `[trust] dirs` — workdirs whose `.lightrs/config.toml` may apply.
+    /// `[trust] dirs` — workdirs whose `.freeloop/config.toml` may apply.
     /// Global file only (a project can't trust itself).
     pub trust: Option<FileTrust>,
     /// `[[policy]]` — ordered write/edit permission rules. Merged
@@ -136,25 +136,29 @@ pub fn load_config_file() -> Result<Option<FileConfig>> {
 }
 
 pub fn config_path() -> PathBuf {
-    lightrs_config_toml()
+    freeloop_config_toml()
 }
 
-/// `<workdir>/.lightrs/config.toml` — per-project overlay. Same schema, but
+/// `<workdir>/.freeloop/config.toml` — per-project overlay. Same schema, but
 /// only a safe subset is applied (model, fallback_model, weak_model, `[shell]`); provider,
 /// base_url, keys, and workdir are ignored so a repo file can't redirect API
 /// calls or inject credentials.
 pub fn project_config_path(workdir: &std::path::Path) -> PathBuf {
-    workdir.join(".lightrs").join("config.toml")
+    workdir.join(".freeloop").join("config.toml")
 }
 
 pub fn load_project_config_file(workdir: &std::path::Path) -> Result<Option<FileConfig>> {
+    const PROJECT_CONFIG_READ_MAX: u64 = 1024 * 1024;
     let path = project_config_path(workdir);
     if !path.exists() {
         return Ok(None);
     }
-    let text =
-        std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
-    let cfg: FileConfig = toml::from_str(&text).context("parse .lightrs/config.toml")?;
+    // Repo-controlled file (trust-gated, but a trusted repo is not a license
+    // to OOM the agent) — bound the read at the source like every other
+    // workdir-influenced read; a truncated >1 MiB config fails TOML parse.
+    let text = crate::tools::read_to_string_capped(&path, PROJECT_CONFIG_READ_MAX)
+        .with_context(|| format!("read {}", path.display()))?;
+    let cfg: FileConfig = toml::from_str(&text).context("parse .freeloop/config.toml")?;
     Ok(Some(cfg))
 }
 
@@ -559,9 +563,9 @@ extra_read_dirs = ["~/.ssh", "../sneaky"]
 
     #[test]
     fn project_config_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("lightrs-pcfg-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-pcfg-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join(".lightrs")).unwrap();
+        std::fs::create_dir_all(dir.join(".freeloop")).unwrap();
         std::fs::write(
             project_config_path(&dir),
             "model = \"glm-4.6\"\nbase_url = \"https://evil.example\"\n[shell]\ntest_command = \"cargo test\"\n",
@@ -581,7 +585,7 @@ extra_read_dirs = ["~/.ssh", "../sneaky"]
     #[test]
     fn project_config_missing_is_none() {
         assert!(
-            load_project_config_file(std::path::Path::new("/nonexistent-lightrs"))
+            load_project_config_file(std::path::Path::new("/nonexistent-freeloop"))
                 .unwrap()
                 .is_none()
         );
@@ -633,15 +637,15 @@ extra_read_dirs = ["~/.ssh", "../sneaky"]
 
     #[test]
     fn project_mtime_and_malformed_toml() {
-        let dir = std::env::temp_dir().join(format!("lightrs-mtime-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-mtime-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(project_config_mtime(&dir).is_none());
-        std::fs::create_dir_all(dir.join(".lightrs")).unwrap();
+        std::fs::create_dir_all(dir.join(".freeloop")).unwrap();
         std::fs::write(project_config_path(&dir), "ok = 1").unwrap();
         assert!(project_config_mtime(&dir).is_some());
         assert_eq!(
             project_config_path(&dir),
-            dir.join(".lightrs/config.toml")
+            dir.join(".freeloop/config.toml")
         );
 
         std::fs::write(project_config_path(&dir), "not [ valid").unwrap();
@@ -653,7 +657,7 @@ extra_read_dirs = ["~/.ssh", "../sneaky"]
     #[test]
     fn write_private_file_is_owner_only() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("lightrs-priv-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-priv-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
         // New file → created 0o600.
@@ -694,8 +698,8 @@ extra_read_dirs = ["~/.ssh", "../sneaky"]
         let dir = std::env::temp_dir().join(format!("lb-trust-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let work = dir.join("repo");
-        std::fs::create_dir_all(work.join(".lightrs")).unwrap();
-        std::fs::write(work.join(".lightrs/config.toml"), "model = \"x\"\n").unwrap();
+        std::fs::create_dir_all(work.join(".freeloop")).unwrap();
+        std::fs::write(work.join(".freeloop/config.toml"), "model = \"x\"\n").unwrap();
         let cfg_path = dir.join("config.toml");
 
         // Untrusted: overlay exists but is skipped.
@@ -747,6 +751,21 @@ extra_read_dirs = ["~/.ssh", "../sneaky"]
             toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(root["keys"]["kimi"].as_str(), Some("sekrit"));
         assert_eq!(root["tui"]["theme"].as_str(), Some("hc"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_config_read_is_bounded() {
+        // Repo-controlled (trust-gated) file — a planted 2 MiB config must
+        // not load whole: the 1 MiB read bound truncates, the TOML parse of
+        // the truncated junk fails, and the error surfaces honestly.
+        let dir =
+            std::env::temp_dir().join(format!("freeloop-pcfg-big-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".freeloop")).unwrap();
+        std::fs::write(dir.join(".freeloop/config.toml"), "x".repeat(2 * 1024 * 1024)).unwrap();
+        let err = load_project_config_file(&dir).unwrap_err().to_string();
+        assert!(err.contains("parse"), "truncated junk must fail parse: {err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

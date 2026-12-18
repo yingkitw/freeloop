@@ -17,16 +17,16 @@ pub fn config_file(app: &str, name: &str) -> PathBuf {
     config_dir(app).join(name)
 }
 
-pub fn lightrs_config_dir() -> PathBuf {
-    config_dir("lightrs")
+pub fn freeloop_config_dir() -> PathBuf {
+    config_dir("freeloop")
 }
 
-pub fn lightrs_config_toml() -> PathBuf {
-    config_file("lightrs", "config.toml")
+pub fn freeloop_config_toml() -> PathBuf {
+    config_file("freeloop", "config.toml")
 }
 
-pub fn lightrs_sessions_dir() -> PathBuf {
-    config_dir("lightrs").join("sessions")
+pub fn freeloop_sessions_dir() -> PathBuf {
+    config_dir("freeloop").join("sessions")
 }
 
 /// Common OpenCode global config locations without pulling `directories`.

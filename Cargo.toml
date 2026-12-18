@@ -1,5 +1,5 @@
 [package]
-name = "lightrs"
+name = "freeloop"
 version = "0.1.0"
 edition = "2024"
 description = "Lightweight TUI coding agent (GLM, Kimi, MiniMax)"
@@ -7,16 +7,16 @@ license = "Apache-2.0"
 authors = ["Ying Kit WONG"]
 
 [lib]
-name = "lightrs"
+name = "freeloop"
 path = "src/lib.rs"
 
 [[bin]]
-name = "lightrs"
+name = "freeloop"
 path = "src/main.rs"
 
 [features]
 # Default install is the editor-compatible binary: TUI + ACP v1/v2 + syntect.
-# lightdesktop probes `lightrs acp`; a TUI-only default install is a recurring footgun.
+# lightdesktop probes `freeloop acp`; a TUI-only default install is a recurring footgun.
 default = ["full"]
 full = ["acp", "acp-v2", "syntect"]
 # Smallest TUI: `cargo build --release --no-default-features`

@@ -6,10 +6,10 @@ mod support;
 
 use std::sync::Arc;
 
-use lightrs::agent::Agent;
-use lightrs::provider::LlmClient;
-use lightrs::tools::ShellPolicy;
-use lightrs::tui::AgentEvent;
+use freeloop::agent::Agent;
+use freeloop::provider::LlmClient;
+use freeloop::tools::ShellPolicy;
+use freeloop::tui::AgentEvent;
 use support::{serve_bodies, sse_text, sse_tool_calls};
 use tokio::sync::{mpsc, watch};
 
@@ -20,7 +20,7 @@ async fn shared_turn_prompts_once_and_releases_mutex_during_approval() {
         sse_text("done"),
     ]);
 
-    let dir = std::env::temp_dir().join(format!("lightrs-approval-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeloop-approval-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let client = LlmClient::new(base, "k".into(), "m".into());
     // require_approval = true → `mkdir`/`touch` need interactive approval.

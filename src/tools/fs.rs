@@ -199,7 +199,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn testdir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lightrs-fs-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-fs-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -226,7 +226,7 @@ mod tests {
     fn read_file_through_extra_root() {
         let dir = testdir("rr");
         // Extra root must sit OUTSIDE the workdir or the test proves nothing.
-        let extra = std::env::temp_dir().join(format!("lightrs-fs-rrx-{}", std::process::id()));
+        let extra = std::env::temp_dir().join(format!("freeloop-fs-rrx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&extra);
         std::fs::create_dir_all(&extra).unwrap();
         std::fs::write(extra.join("lib.rs"), "pub fn x() {}\n").unwrap();

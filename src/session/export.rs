@@ -7,7 +7,7 @@ use crate::agent::Agent;
 use crate::chat::{UiMessage, UiRole};
 use crate::config::resolve_work_output_path;
 
-const DEFAULT_NAME: &str = "lightrs-transcript.md";
+const DEFAULT_NAME: &str = "freeloop-transcript.md";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportFormat {
@@ -55,8 +55,8 @@ fn parse_export_spec(spec: Option<&str>) -> (ExportFormat, String) {
     if let Some(format) = format_named(first) {
         let default = match format {
             ExportFormat::Markdown => DEFAULT_NAME,
-            ExportFormat::Json => "lightrs-transcript.json",
-            ExportFormat::Csv => "lightrs-transcript.csv",
+            ExportFormat::Json => "freeloop-transcript.json",
+            ExportFormat::Csv => "freeloop-transcript.csv",
         };
         return (format, if rest.is_empty() { default.into() } else { rest.into() });
     }
@@ -83,7 +83,7 @@ pub fn ui_messages_to_json(messages: &[UiMessage]) -> Result<String> {
         .filter(|m| m.role != UiRole::System)
         .collect();
     let body = serde_json::json!({
-        "kind": "lightrs-transcript",
+        "kind": "freeloop-transcript",
         "version": 1,
         "messages": visible,
     });
@@ -113,7 +113,7 @@ fn csv_cell(s: &str) -> String {
 }
 
 pub fn ui_messages_to_markdown(messages: &[UiMessage]) -> String {
-    let mut out = String::from("# lightrs transcript\n\n");
+    let mut out = String::from("# freeloop transcript\n\n");
     for m in messages {
         if m.role == UiRole::System {
             continue;
@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn export_writes_default_file_under_workdir() {
-        let dir = std::env::temp_dir().join(format!("lightrs-export-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-export-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
@@ -225,7 +225,7 @@ mod tests {
             .push(UiMessage::with_role(UiRole::User, "export me"));
 
         let path = export_ui_markdown(&agent, &dir, None).unwrap();
-        assert_eq!(path, dir.join("lightrs-transcript.md"));
+        assert_eq!(path, dir.join("freeloop-transcript.md"));
         let md = fs::read_to_string(&path).unwrap();
         assert!(md.contains("export me"));
 
@@ -234,7 +234,7 @@ mod tests {
 
     #[test]
     fn export_rejects_path_escape() {
-        let dir = std::env::temp_dir().join(format!("lightrs-export-guard-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-export-guard-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
@@ -260,7 +260,7 @@ mod tests {
         ];
         let text = ui_messages_to_json(&msgs).unwrap();
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(value["kind"], "lightrs-transcript");
+        assert_eq!(value["kind"], "freeloop-transcript");
         assert_eq!(value["messages"].as_array().unwrap().len(), 2);
         assert!(!text.contains("ephemeral"));
         assert_eq!(value["messages"][1]["tool_call"]["name"], "grep");
@@ -284,7 +284,7 @@ mod tests {
     #[test]
     fn export_spec_selects_format_and_default_names() {
         assert_eq!(parse_export_spec(None), (ExportFormat::Markdown, DEFAULT_NAME.into()));
-        assert_eq!(parse_export_spec(Some("json")).1, "lightrs-transcript.json");
+        assert_eq!(parse_export_spec(Some("json")).1, "freeloop-transcript.json");
         assert_eq!(parse_export_spec(Some("csv out.csv")).0, ExportFormat::Csv);
         assert_eq!(parse_export_spec(Some("out.json")).0, ExportFormat::Json);
         assert_eq!(parse_export_spec(Some("out.csv")).1, "out.csv");

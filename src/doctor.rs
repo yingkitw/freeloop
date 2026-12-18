@@ -5,7 +5,7 @@ use anyhow::Result;
 use crate::config::{self, AppConfig};
 use crate::migrate::format_scan_report;
 use crate::migrate::scan_local_tools;
-use crate::paths::lightrs_config_dir;
+use crate::paths::freeloop_config_dir;
 
 pub fn run_check(cfg: &AppConfig) -> Result<()> {
     println!("{}", report(cfg)?);
@@ -15,7 +15,7 @@ pub fn run_check(cfg: &AppConfig) -> Result<()> {
 /// Doctor checks as text — `run_check` prints it, the TUI `/doctor` pushes it
 /// into the transcript.
 pub fn report(cfg: &AppConfig) -> Result<String> {
-    let mut out = String::from("lightrs doctor\n");
+    let mut out = String::from("freeloop doctor\n");
     let cfg_path = config::config_path();
     out.push_str(&format!("  config file: {}\n", cfg_path.display()));
     out.push_str(&format!(
@@ -38,7 +38,7 @@ pub fn report(cfg: &AppConfig) -> Result<String> {
         cfg.workdir.display(),
         if cfg.workdir.is_dir() { "ok" } else { "missing" }
     ));
-    out.push_str(&format!("  config dir: {}\n", lightrs_config_dir().display()));
+    out.push_str(&format!("  config dir: {}\n", freeloop_config_dir().display()));
     out.push_str(&format!(
         "  error log: {}\n",
         crate::error_log::path().display()
@@ -119,7 +119,7 @@ mod tests {
     use super::*;
     #[test]
     fn doctor_runs_on_minimal_config() {
-        let dir = std::env::temp_dir().join(format!("lightrs-doc-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-doc-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let cfg = AppConfig {

@@ -144,7 +144,7 @@ pub fn run(cfg: AppConfig) -> Result<()> {
         }
         if app.config.untrusted_project {
             guard.push_system(
-                "untrusted dir — skipped .lightrs/config.toml (/trust to persist, --trust for one run)",
+                "untrusted dir — skipped .freeloop/config.toml (/trust to persist, --trust for one run)",
             );
         }
     }

@@ -1,6 +1,6 @@
-//! `lightrs add <src>` — install skills + slash commands out of a git repo or
+//! `freeloop add <src>` — install skills + slash commands out of a git repo or
 //! local directory into the user-global resource dirs
-//! (`~/.config/lightrs/skills`, `~/.claude/commands`). Installed files are
+//! (`~/.config/freeloop/skills`, `~/.claude/commands`). Installed files are
 //! prompt text — the user invokes `add` explicitly, like `git clone`.
 
 use std::fs;
@@ -25,7 +25,7 @@ pub fn add(source: &str) -> Result<String> {
         tmp_clone = clone_shallow(source)?;
         tmp_clone.clone()
     };
-    let skill_root = crate::paths::lightrs_config_dir().join("skills");
+    let skill_root = crate::paths::freeloop_config_dir().join("skills");
     let command_root = crate::paths::home_dir().join(".claude").join("commands");
     let report = install_from(&root, &skill_root, &command_root);
     if !Path::new(source).is_dir() {
@@ -36,7 +36,7 @@ pub fn add(source: &str) -> Result<String> {
 
 fn clone_shallow(url: &str) -> Result<PathBuf> {
     let dir = std::env::temp_dir().join(format!(
-        "lightrs-add-{}-{}",
+        "freeloop-add-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -181,7 +181,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lightrs-add-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("freeloop-add-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d

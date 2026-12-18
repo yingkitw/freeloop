@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn finds_literal_pattern() {
-        let dir = std::env::temp_dir().join(format!("lightrs-grep-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-grep-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("src")).unwrap();
         fs::write(dir.join("src/lib.rs"), "fn unique_needle_abc() {}\n").unwrap();
@@ -282,7 +282,7 @@ mod tests {
     }
 
     fn tmp(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lightrs-grep-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-grep-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn rejects_escape_workdir() {
-        let dir = std::env::temp_dir().join(format!("lightrs-grep-wd-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-grep-wd-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let err = grep(

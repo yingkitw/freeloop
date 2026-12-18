@@ -124,7 +124,7 @@ pub fn tool_schemas() -> Vec<serde_json::Value> {
             "type": "function",
             "function": {
                 "name": "todo_write",
-                "description": "Replace the session task list (persisted to .lightrs/todos.json). Use it to plan and track multi-step work.",
+                "description": "Replace the session task list (persisted to .freeloop/todos.json). Use it to plan and track multi-step work.",
                 "parameters": {
                     "type": "object",
                     "properties": {

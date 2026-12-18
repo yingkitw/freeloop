@@ -180,7 +180,7 @@ impl App {
         self.config_mtime = self.watched_config_mtime();
     }
 
-    /// Latest mtime of global `config.toml` or project `.lightrs/config.toml`.
+    /// Latest mtime of global `config.toml` or project `.freeloop/config.toml`.
     fn watched_config_mtime(&self) -> Option<SystemTime> {
         [
             config::config_file_mtime(),

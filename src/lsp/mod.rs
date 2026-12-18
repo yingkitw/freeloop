@@ -175,7 +175,7 @@ impl LspServer {
                         "hover": {}, "documentSymbol": {},
                     }
                 },
-                "clientInfo": {"name": "lightrs", "version": "0.1"},
+                "clientInfo": {"name": "freeloop", "version": "0.1"},
             }),
         )
         .await
@@ -615,7 +615,7 @@ done
 
     #[tokio::test]
     async fn lsp_rejects_paths_outside_workdir() {
-        let outer = std::env::temp_dir().join(format!("lightrs-lsp-outer-{}", std::process::id()));
+        let outer = std::env::temp_dir().join(format!("freeloop-lsp-outer-{}", std::process::id()));
         let dir = outer.join("w");
         let _ = std::fs::remove_dir_all(&outer);
         std::fs::create_dir_all(&dir).unwrap();
@@ -664,7 +664,7 @@ done
 
     #[tokio::test]
     async fn lsp_definition_round_trips_over_stdio() {
-        let dir = std::env::temp_dir().join(format!("lightrs-lsp-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-lsp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.rs"), "fn main() {}\n").unwrap();
@@ -696,7 +696,7 @@ done
     /// for the whole RPC timeout (the body cap doesn't cover headers).
     #[tokio::test]
     async fn oversized_header_line_errors() {
-        let dir = std::env::temp_dir().join(format!("lightrs-lsp-big-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-lsp-big-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("big-header.sh");

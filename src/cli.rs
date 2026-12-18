@@ -17,7 +17,7 @@ const ABOUT: &str = "Lightweight TUI / ACP coding agent (GLM, Kimi, MiniMax)";
 const PROVIDERS: &str = "glm, kimi, minimax";
 const HINT: &str = "For more information, try '--help'.";
 const TOP_USAGE: &str = "[OPTIONS] [COMMAND]";
-const VERSION: &str = concat!("lightrs ", env!("CARGO_PKG_VERSION"), "\n");
+const VERSION: &str = concat!("freeloop ", env!("CARGO_PKG_VERSION"), "\n");
 
 /// The global model/config options block, shared by every help screen.
 const GLOBAL_OPTIONS: &str = concat!(
@@ -32,7 +32,7 @@ const GLOBAL_OPTIONS: &str = concat!(
     "      --read-only\n",
     "          Plan mode — deny file edits and shell commands (read/search tools only)\n",
     "      --trust\n",
-    "          Trust this workdir's `.lightrs/config.toml` for this run (see `/trust`)\n",
+    "          Trust this workdir's `.freeloop/config.toml` for this run (see `/trust`)\n",
     "      --add-dir <PATH>\n",
     "          Extra directory the agent may READ (never write) — repeat for several\n",
     "      --base-url <BASE_URL>\n",
@@ -89,7 +89,7 @@ pub enum Command {
     Acp {
         protocol: AcpProtocol,
     },
-    /// Copy settings from OpenCode into the lightrs config directory
+    /// Copy settings from OpenCode into the freeloop config directory
     Import {
         source: ImportSource,
     },
@@ -133,7 +133,7 @@ pub enum ImportSource {
 }
 
 /// Top-level model/config flags. `global = true` lets them appear before or
-/// after the subcommand (`lightrs exec -p hi --model x` and vice versa).
+/// after the subcommand (`freeloop exec -p hi --model x` and vice versa).
 #[derive(Debug, Clone, Default)]
 pub struct ModelFlags {
     pub provider: Option<Provider>,
@@ -149,7 +149,7 @@ pub struct ModelFlags {
     /// Plan mode — deny file edits and shell commands (read/search tools only)
     pub read_only: bool,
 
-    /// Trust this workdir's `.lightrs/config.toml` for this run (see `/trust`)
+    /// Trust this workdir's `.freeloop/config.toml` for this run (see `/trust`)
     pub trust: bool,
 
     /// Extra directory the agent may READ (never write) — repeat for several
@@ -200,7 +200,7 @@ impl Cli {
             .next()
             .and_then(|a| Path::new(&a).file_name().map(|f| f.to_string_lossy().into_owned()))
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "lightrs".to_string());
+            .unwrap_or_else(|| "freeloop".to_string());
         let args: Vec<OsString> = std::env::args_os().skip(1).collect();
         match Self::try_parse_from(&bin, &args, |name| {
             std::env::var_os(name).map(|v| v.to_string_lossy().into_owned())
@@ -226,7 +226,7 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Cli, CliExit> {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-        Cli::try_parse_from("lightrs", &args, |_| None)
+        Cli::try_parse_from("freeloop", &args, |_| None)
     }
 
     fn ok(args: &[&str]) -> Cli {
@@ -350,7 +350,7 @@ mod tests {
         let workdir = b"/tmp/work\xff";
         let extra = b"/tmp/read\xfe";
         let cli = Cli::try_parse_from(
-            "lightrs",
+            "freeloop",
             &[inline(b"--workdir", workdir), inline(b"--add-dir", extra)],
             |_| None,
         )
@@ -361,7 +361,7 @@ mod tests {
         let config = b"/tmp/config\xfd.json";
         let project = b"/tmp/project\xfc.json";
         let cli = Cli::try_parse_from(
-            "lightrs",
+            "freeloop",
             &[
                 OsString::from("import"),
                 OsString::from("opencode"),
@@ -448,19 +448,19 @@ mod tests {
         assert!(exec(&ok(&["exec", "-p", "x", "--json"])).1);
         assert_eq!(
             stderr_of(&["exec", "-p", "x", "--json", "--jsonl"]),
-            "error: the argument '--json' cannot be used with '--jsonl'\n\nUsage: lightrs exec -p <PROMPT> --json\n\nFor more information, try '--help'.\n"
+            "error: the argument '--json' cannot be used with '--jsonl'\n\nUsage: freeloop exec -p <PROMPT> --json\n\nFor more information, try '--help'.\n"
         );
         assert_eq!(
             stderr_of(&["exec", "-p", "x", "--jsonl", "--json"]),
-            "error: the argument '--jsonl' cannot be used with '--json'\n\nUsage: lightrs exec -p <PROMPT> --jsonl\n\nFor more information, try '--help'.\n"
+            "error: the argument '--jsonl' cannot be used with '--json'\n\nUsage: freeloop exec -p <PROMPT> --jsonl\n\nFor more information, try '--help'.\n"
         );
         assert_eq!(
             stderr_of(&["exec", "--json"]),
-            "error: the following required arguments were not provided:\n  -p <PROMPT>\n\nUsage: lightrs exec -p <PROMPT>\n\nFor more information, try '--help'.\n"
+            "error: the following required arguments were not provided:\n  -p <PROMPT>\n\nUsage: freeloop exec -p <PROMPT>\n\nFor more information, try '--help'.\n"
         );
         assert_eq!(
             stderr_of(&["add"]),
-            "error: the following required arguments were not provided:\n  <SOURCE>\n\nUsage: lightrs add <SOURCE>\n\nFor more information, try '--help'.\n"
+            "error: the following required arguments were not provided:\n  <SOURCE>\n\nUsage: freeloop add <SOURCE>\n\nFor more information, try '--help'.\n"
         );
         let source = match ok(&["add", "./skills"]).command {
             Some(Command::Add { source }) => source,
@@ -474,29 +474,29 @@ mod tests {
     fn migrate_check_conflicts_with_dry_run_and_from() {
         assert_eq!(
             stderr_of(&["migrate", "--check", "--dry-run"]),
-            "error: the argument '--check' cannot be used with '--dry-run'\n\nUsage: lightrs migrate --check\n\nFor more information, try '--help'.\n"
+            "error: the argument '--check' cannot be used with '--dry-run'\n\nUsage: freeloop migrate --check\n\nFor more information, try '--help'.\n"
         );
         assert_eq!(
             stderr_of(&["migrate", "--from", "x", "--check"]),
-            "error: the argument '--from <FROM>' cannot be used with '--check'\n\nUsage: lightrs migrate --from <FROM>\n\nFor more information, try '--help'.\n"
+            "error: the argument '--from <FROM>' cannot be used with '--check'\n\nUsage: freeloop migrate --from <FROM>\n\nFor more information, try '--help'.\n"
         );
         assert_eq!(
             stderr_of(&["doctor", "--check", "--from", "x"]),
-            "error: the argument '--check' cannot be used with '--from <FROM>'\n\nUsage: lightrs migrate --check\n\nFor more information, try '--help'.\n"
+            "error: the argument '--check' cannot be used with '--from <FROM>'\n\nUsage: freeloop migrate --check\n\nFor more information, try '--help'.\n"
         );
         // Three-way conflicts list every other flag; the usage line shows the
         // non-`--check` flags in the order they appeared.
         assert_eq!(
             stderr_of(&["migrate", "--check", "--from", "x", "--dry-run"]),
-            "error: the argument '--check' cannot be used with:\n  --from <FROM>\n  --dry-run\n\nUsage: lightrs migrate --check\n\nFor more information, try '--help'.\n"
+            "error: the argument '--check' cannot be used with:\n  --from <FROM>\n  --dry-run\n\nUsage: freeloop migrate --check\n\nFor more information, try '--help'.\n"
         );
         assert_eq!(
             stderr_of(&["migrate", "--from", "x", "--dry-run", "--check"]),
-            "error: the argument '--from <FROM>' cannot be used with '--check'\n\nUsage: lightrs migrate --from <FROM> --dry-run\n\nFor more information, try '--help'.\n"
+            "error: the argument '--from <FROM>' cannot be used with '--check'\n\nUsage: freeloop migrate --from <FROM> --dry-run\n\nFor more information, try '--help'.\n"
         );
         assert_eq!(
             stderr_of(&["migrate", "--dry-run", "--check", "--from", "x"]),
-            "error: the argument '--dry-run' cannot be used with '--check'\n\nUsage: lightrs migrate --dry-run --from <FROM>\n\nFor more information, try '--help'.\n"
+            "error: the argument '--dry-run' cannot be used with '--check'\n\nUsage: freeloop migrate --dry-run --from <FROM>\n\nFor more information, try '--help'.\n"
         );
         assert!(matches!(
             ok(&["migrate", "--from", "codex", "--dry-run"]).command,
@@ -543,33 +543,33 @@ mod tests {
     fn unknown_input_is_a_usage_error_on_stderr() {
         assert_eq!(
             stderr_of(&["bogus"]),
-            "error: unrecognized subcommand 'bogus'\n\nUsage: lightrs [OPTIONS] [COMMAND]\n\nFor more information, try '--help'.\n"
+            "error: unrecognized subcommand 'bogus'\n\nUsage: freeloop [OPTIONS] [COMMAND]\n\nFor more information, try '--help'.\n"
         );
         assert_eq!(
             stderr_of(&["--nope"]),
-            "error: unexpected argument '--nope' found\n\nUsage: lightrs [OPTIONS] [COMMAND]\n\nFor more information, try '--help'.\n"
+            "error: unexpected argument '--nope' found\n\nUsage: freeloop [OPTIONS] [COMMAND]\n\nFor more information, try '--help'.\n"
         );
         assert_eq!(
             stderr_of(&["exec", "-p", "x", "--foo"]),
-            "error: unexpected argument '--foo' found\n\nUsage: lightrs exec -p <PROMPT>\n\nFor more information, try '--help'.\n"
+            "error: unexpected argument '--foo' found\n\nUsage: freeloop exec -p <PROMPT>\n\nFor more information, try '--help'.\n"
         );
         // Nothing of exec's own had been accepted yet → the full usage line.
         assert_eq!(
             stderr_of(&["exec", "--foo", "-p", "x"]),
-            "error: unexpected argument '--foo' found\n\nUsage: lightrs exec [OPTIONS] -p <PROMPT>\n\nFor more information, try '--help'.\n"
+            "error: unexpected argument '--foo' found\n\nUsage: freeloop exec [OPTIONS] -p <PROMPT>\n\nFor more information, try '--help'.\n"
         );
         assert_eq!(
             stderr_of(&["exec", "hello"]),
-            "error: unexpected argument 'hello' found\n\nUsage: lightrs exec [OPTIONS] -p <PROMPT>\n\nFor more information, try '--help'.\n"
+            "error: unexpected argument 'hello' found\n\nUsage: freeloop exec [OPTIONS] -p <PROMPT>\n\nFor more information, try '--help'.\n"
         );
         assert_eq!(
             stderr_of(&["exec", "-p", "x", "extra"]),
-            "error: unexpected argument 'extra' found\n\nUsage: lightrs exec [OPTIONS] -p <PROMPT>\n\nFor more information, try '--help'.\n"
+            "error: unexpected argument 'extra' found\n\nUsage: freeloop exec [OPTIONS] -p <PROMPT>\n\nFor more information, try '--help'.\n"
         );
         stderr_contains(&["exec", "hello"], &["unexpected argument 'hello' found"]);
         assert_eq!(
             stderr_of(&["exec", "-p", "x", "-V"]),
-            "error: unexpected argument '-V' found\n\nUsage: lightrs exec [OPTIONS] -p <PROMPT>\n\nFor more information, try '--help'.\n"
+            "error: unexpected argument '-V' found\n\nUsage: freeloop exec [OPTIONS] -p <PROMPT>\n\nFor more information, try '--help'.\n"
         );
         stderr_contains(&["exec", "-"], &["unexpected argument '-' found"]);
         stderr_contains(&["tui", "--json"], &["unexpected argument '--json' found"]);
@@ -588,13 +588,13 @@ mod tests {
         );
         assert_eq!(
             stderr_of(&["import", "nope"]),
-            "error: unrecognized subcommand 'nope'\n\nUsage: lightrs import [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+            "error: unrecognized subcommand 'nope'\n\nUsage: freeloop import [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
         );
         stderr_contains(
             &["import", "opencode", "hello"],
             &[
                 "unexpected argument 'hello' found",
-                "Usage: lightrs import opencode [OPTIONS]",
+                "Usage: freeloop import opencode [OPTIONS]",
             ],
         );
         stderr_contains(&["help", "nope"], &["unrecognized subcommand 'nope'"]);
@@ -604,18 +604,18 @@ mod tests {
     fn boolean_flags_reject_inline_values() {
         assert_eq!(
             stderr_of(&["--read-only=x"]),
-            "error: unexpected value 'x' for '--read-only' found; no more were expected\n\nUsage: lightrs --read-only\n\nFor more information, try '--help'.\n"
+            "error: unexpected value 'x' for '--read-only' found; no more were expected\n\nUsage: freeloop --read-only\n\nFor more information, try '--help'.\n"
         );
         stderr_contains(
             &["exec", "-p", "x", "--json=1"],
             &[
                 "unexpected value '1' for '--json' found; no more were expected",
-                "Usage: lightrs exec -p <PROMPT> --json",
+                "Usage: freeloop exec -p <PROMPT> --json",
             ],
         );
         stderr_contains(
             &["migrate", "--dry-run=x"],
-            &["Usage: lightrs migrate --dry-run"],
+            &["Usage: freeloop migrate --dry-run"],
         );
     }
 
@@ -625,10 +625,10 @@ mod tests {
             CliExit::Stdout(text) => text,
             other => panic!("{args:?}: expected help, got {other:?}"),
         };
-        assert!(stdout(&["exec", "--help", "-p"]).contains("Usage: lightrs exec"));
-        assert!(stdout(&["exec", "-p", "x", "--json", "--jsonl", "--help"]).contains("Usage: lightrs exec"));
-        assert!(stdout(&["exec", "--help", "--model", "a", "--model", "b"]).contains("Usage: lightrs exec"));
-        assert!(stdout(&["import", "--help"]).contains("Usage: lightrs import [OPTIONS] <COMMAND>"));
+        assert!(stdout(&["exec", "--help", "-p"]).contains("Usage: freeloop exec"));
+        assert!(stdout(&["exec", "-p", "x", "--json", "--jsonl", "--help"]).contains("Usage: freeloop exec"));
+        assert!(stdout(&["exec", "--help", "--model", "a", "--model", "b"]).contains("Usage: freeloop exec"));
+        assert!(stdout(&["import", "--help"]).contains("Usage: freeloop import [OPTIONS] <COMMAND>"));
         assert!(stdout(&["-h", "exec"]).starts_with(ABOUT));
         // Token errors before `--help` win; end-of-parse checks never run.
         for (args, needle) in [
@@ -648,20 +648,20 @@ mod tests {
     fn inline_values_on_help_and_version_flags_are_rejected() {
         assert_eq!(
             stderr_of(&["--help=x"]),
-            "error: unexpected value 'x' for '--help' found; no more were expected\n\nUsage: lightrs --help\n\nFor more information, try '--help'.\n"
+            "error: unexpected value 'x' for '--help' found; no more were expected\n\nUsage: freeloop --help\n\nFor more information, try '--help'.\n"
         );
         assert_eq!(
             stderr_of(&["exec", "--help=x"]),
-            "error: unexpected value 'x' for '--help' found; no more were expected\n\nUsage: lightrs exec -p <PROMPT> --help\n\nFor more information, try '--help'.\n"
+            "error: unexpected value 'x' for '--help' found; no more were expected\n\nUsage: freeloop exec -p <PROMPT> --help\n\nFor more information, try '--help'.\n"
         );
         for (args, usage) in [
-            (vec!["add", "--help=x"], "Usage: lightrs add --help <SOURCE>"),
-            (vec!["import", "--help=x"], "Usage: lightrs import --help <COMMAND>"),
+            (vec!["add", "--help=x"], "Usage: freeloop add --help <SOURCE>"),
+            (vec!["import", "--help=x"], "Usage: freeloop import --help <COMMAND>"),
             (
                 vec!["import", "opencode", "--help=x"],
-                "Usage: lightrs import opencode --help",
+                "Usage: freeloop import opencode --help",
             ),
-            (vec!["migrate", "--help=x"], "Usage: lightrs migrate --help"),
+            (vec!["migrate", "--help=x"], "Usage: freeloop migrate --help"),
         ] {
             assert!(
                 stderr_of(&args).contains(&format!("unexpected value 'x' for '--help' found; no more were expected\n\n{usage}\n")),
@@ -671,7 +671,7 @@ mod tests {
         }
         assert_eq!(
             stderr_of(&["--version=x"]),
-            "error: unexpected value 'x' for '--version' found; no more were expected\n\nUsage: lightrs --version\n\nFor more information, try '--help'.\n"
+            "error: unexpected value 'x' for '--version' found; no more were expected\n\nUsage: freeloop --version\n\nFor more information, try '--help'.\n"
         );
         // A short flag ignores what follows it.
         assert!(matches!(parse(&["-h=x"]).unwrap_err(), CliExit::Stdout(_)));
@@ -681,18 +681,18 @@ mod tests {
     #[test]
     fn every_non_repeatable_flag_may_appear_once() {
         for (args, spec, usage) in [
-            (vec!["--model", "a", "--model", "b"], "--model <MODEL>", "Usage: lightrs [OPTIONS] [COMMAND]"),
-            (vec!["--workdir", "a", "--workdir", "b"], "--workdir <WORKDIR>", "Usage: lightrs [OPTIONS] [COMMAND]"),
-            (vec!["--read-only", "--trust", "--read-only"], "--read-only", "Usage: lightrs [OPTIONS] [COMMAND]"),
-            (vec!["--auto-migrate", "--auto-migrate"], "--auto-migrate", "Usage: lightrs [OPTIONS] [COMMAND]"),
-            (vec!["exec", "-p", "x", "-p", "y"], "-p <PROMPT>", "Usage: lightrs exec [OPTIONS] -p <PROMPT>"),
-            (vec!["exec", "-p", "x", "--json", "--json"], "--json", "Usage: lightrs exec [OPTIONS] -p <PROMPT>"),
-            (vec!["migrate", "--dry-run", "--dry-run"], "--dry-run", "Usage: lightrs migrate [OPTIONS]"),
-            (vec!["acp", "--protocol", "v1", "--protocol", "v1"], "--protocol <PROTOCOL>", "Usage: lightrs acp [OPTIONS]"),
+            (vec!["--model", "a", "--model", "b"], "--model <MODEL>", "Usage: freeloop [OPTIONS] [COMMAND]"),
+            (vec!["--workdir", "a", "--workdir", "b"], "--workdir <WORKDIR>", "Usage: freeloop [OPTIONS] [COMMAND]"),
+            (vec!["--read-only", "--trust", "--read-only"], "--read-only", "Usage: freeloop [OPTIONS] [COMMAND]"),
+            (vec!["--auto-migrate", "--auto-migrate"], "--auto-migrate", "Usage: freeloop [OPTIONS] [COMMAND]"),
+            (vec!["exec", "-p", "x", "-p", "y"], "-p <PROMPT>", "Usage: freeloop exec [OPTIONS] -p <PROMPT>"),
+            (vec!["exec", "-p", "x", "--json", "--json"], "--json", "Usage: freeloop exec [OPTIONS] -p <PROMPT>"),
+            (vec!["migrate", "--dry-run", "--dry-run"], "--dry-run", "Usage: freeloop migrate [OPTIONS]"),
+            (vec!["acp", "--protocol", "v1", "--protocol", "v1"], "--protocol <PROTOCOL>", "Usage: freeloop acp [OPTIONS]"),
             (
                 vec!["import", "opencode", "--config", "a", "--config", "b"],
                 "--config <CONFIG>",
-                "Usage: lightrs import opencode [OPTIONS]",
+                "Usage: freeloop import opencode [OPTIONS]",
             ),
         ] {
             let text = stderr_of(&args);
@@ -717,7 +717,7 @@ mod tests {
     fn add_suggests_double_dash_for_unknown_flags() {
         assert_eq!(
             stderr_of(&["add", "--nope", "x"]),
-            "error: unexpected argument '--nope' found\n\n  tip: to pass '--nope' as a value, use '-- --nope'\n\nUsage: lightrs add [OPTIONS] <SOURCE>\n\nFor more information, try '--help'.\n"
+            "error: unexpected argument '--nope' found\n\n  tip: to pass '--nope' as a value, use '-- --nope'\n\nUsage: freeloop add [OPTIONS] <SOURCE>\n\nFor more information, try '--help'.\n"
         );
         assert!(!stderr_of(&["add", "a", "b"]).contains("tip:"));
         assert!(!stderr_of(&["--nope"]).contains("tip:"));
@@ -750,7 +750,7 @@ mod tests {
             match parse(&args).unwrap_err() {
                 CliExit::Stdout(text) => {
                     assert!(text.starts_with(ABOUT), "{text}");
-                    assert!(text.contains(&format!("Usage: lightrs {TOP_USAGE}")));
+                    assert!(text.contains(&format!("Usage: freeloop {TOP_USAGE}")));
                     for needle in [
                         "Commands:\n  tui      ",
                         "\n  acp      ",
@@ -771,34 +771,34 @@ mod tests {
             }
         }
         for (args, usage) in [
-            (vec!["exec", "--help"], "Usage: lightrs exec [OPTIONS] -p <PROMPT>"),
-            (vec!["help", "exec"], "Usage: lightrs exec [OPTIONS] -p <PROMPT>"),
+            (vec!["exec", "--help"], "Usage: freeloop exec [OPTIONS] -p <PROMPT>"),
+            (vec!["help", "exec"], "Usage: freeloop exec [OPTIONS] -p <PROMPT>"),
             (
                 vec!["exec", "-p", "x", "-h"],
-                "Usage: lightrs exec [OPTIONS] -p <PROMPT>",
+                "Usage: freeloop exec [OPTIONS] -p <PROMPT>",
             ),
             (
                 vec!["import", "--help"],
-                "Usage: lightrs import [OPTIONS] <COMMAND>",
+                "Usage: freeloop import [OPTIONS] <COMMAND>",
             ),
             (
                 vec!["help", "import"],
-                "Usage: lightrs import [OPTIONS] <COMMAND>",
+                "Usage: freeloop import [OPTIONS] <COMMAND>",
             ),
             (
                 vec!["import", "opencode", "-h"],
-                "Usage: lightrs import opencode [OPTIONS]",
+                "Usage: freeloop import opencode [OPTIONS]",
             ),
             (
                 vec!["help", "import", "opencode"],
-                "Usage: lightrs import opencode [OPTIONS]",
+                "Usage: freeloop import opencode [OPTIONS]",
             ),
-            (vec!["acp", "--help"], "Usage: lightrs acp [OPTIONS]"),
-            (vec!["migrate", "--help"], "Usage: lightrs migrate [OPTIONS]"),
-            (vec!["doctor", "--help"], "Usage: lightrs migrate [OPTIONS]"),
-            (vec!["add", "--help"], "Usage: lightrs add [OPTIONS] <SOURCE>"),
-            (vec!["tui", "--help"], "Usage: lightrs tui [OPTIONS]"),
-            (vec!["run", "--help"], "Usage: lightrs tui [OPTIONS]"),
+            (vec!["acp", "--help"], "Usage: freeloop acp [OPTIONS]"),
+            (vec!["migrate", "--help"], "Usage: freeloop migrate [OPTIONS]"),
+            (vec!["doctor", "--help"], "Usage: freeloop migrate [OPTIONS]"),
+            (vec!["add", "--help"], "Usage: freeloop add [OPTIONS] <SOURCE>"),
+            (vec!["tui", "--help"], "Usage: freeloop tui [OPTIONS]"),
+            (vec!["run", "--help"], "Usage: freeloop tui [OPTIONS]"),
         ] {
             match parse(&args).unwrap_err() {
                 CliExit::Stdout(text) => {
@@ -816,7 +816,7 @@ mod tests {
         assert_eq!(
             parse(&["help", "help"]).unwrap_err(),
             CliExit::Stdout(format!(
-                "{HELP_HELP}\n\nUsage: lightrs help [COMMAND]...\n\nArguments:\n  [COMMAND]...  Print help for the subcommand(s)\n"
+                "{HELP_HELP}\n\nUsage: freeloop help [COMMAND]...\n\nArguments:\n  [COMMAND]...  Print help for the subcommand(s)\n"
             ))
         );
     }
@@ -851,7 +851,7 @@ mod tests {
             .iter()
             .map(OsString::from)
             .collect();
-        let cli = Cli::try_parse_from("lightrs", &args, |name| {
+        let cli = Cli::try_parse_from("freeloop", &args, |name| {
             assert!(
                 ["ZAI_API_KEY", "MOONSHOT_API_KEY", "MINIMAX_API_KEY"].contains(&name),
                 "{name}"
@@ -861,7 +861,7 @@ mod tests {
         .unwrap();
         assert_eq!(cli.model.glm_api_key.as_deref(), Some("flag"), "flag wins");
         assert_eq!(cli.model.kimi_api_key, None);
-        let cli = Cli::try_parse_from("lightrs", &[], |_| Some(String::new())).unwrap();
+        let cli = Cli::try_parse_from("freeloop", &[], |_| Some(String::new())).unwrap();
         assert_eq!(
             cli.model.minimax_api_key.as_deref(),
             Some(""),

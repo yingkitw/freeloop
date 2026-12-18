@@ -34,19 +34,19 @@ pub fn import(global: Option<PathBuf>, project: Option<PathBuf>) -> Result<()> {
     }
 
     let merged = jsonc::merge_json_docs(&docs);
-    let lightrs_dir = config_path()
+    let freeloop_dir = config_path()
         .parent()
         .map(Path::to_path_buf)
-        .context("lightrs config directory")?;
+        .context("freeloop config directory")?;
 
-    fs::create_dir_all(&lightrs_dir)?;
+    fs::create_dir_all(&freeloop_dir)?;
 
-    profile::import_model_settings(&merged, &lightrs_dir)?;
-    assets::import_mcp(&merged, &lightrs_dir)?;
-    assets::import_skills(&merged, &lightrs_dir)?;
-    assets::import_rules(&merged, &lightrs_dir)?;
-    assets::import_hooks(&merged, &lightrs_dir)?;
+    profile::import_model_settings(&merged, &freeloop_dir)?;
+    assets::import_mcp(&merged, &freeloop_dir)?;
+    assets::import_skills(&merged, &freeloop_dir)?;
+    assets::import_rules(&merged, &freeloop_dir)?;
+    assets::import_hooks(&merged, &freeloop_dir)?;
 
-    println!("Imported OpenCode settings into {}", lightrs_dir.display());
+    println!("Imported OpenCode settings into {}", freeloop_dir.display());
     Ok(())
 }

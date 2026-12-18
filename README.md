@@ -1,17 +1,17 @@
-# lightrs
+# freeloop
 
 A minimal terminal coding agent inspired by pi / opencode. Single Rust binary, OpenAI-compatible chat + tools against **GLM (Z.AI)**, **Kimi (Moonshot)**, and **MiniMax**.
 
 ## Install
 
 ```bash
-# Full binary (default: TUI + ACP v1/v2 + syntect) — ~4.9 MB
+# Full binary (default: TUI + ACP v1/v2 + syntect) — ~5.3 MB
 cargo install --path .
 
-# TUI + syntect without ACP — ~4.2 MB
+# TUI + syntect without ACP — ~4.5 MB
 cargo install --path . --no-default-features --features syntect
 
-# Smallest TUI (~3.0 MB, plain code fences)
+# Smallest TUI (~3.2 MB, plain code fences)
 cargo install --path . --no-default-features
 ```
 
@@ -25,45 +25,45 @@ Set one key for your provider (or use flags / config file):
 | Kimi     | `MOONSHOT_API_KEY` |
 | MiniMax  | `MINIMAX_API_KEY` |
 
-Optional config: `~/.config/lightrs/config.toml` (see `config.example.toml`). Optional `[shell].allowlist` prefixes restrict `run_command`; `require_approval = true` or an allowlist block triggers a **y/n** prompt in the TUI before the shell runs. Web search is optional too: set `BRAVE_SEARCH_API_KEY` (or `[web].brave_api_key`) to enable the `web_search` tool.
+Optional config: `~/.config/freeloop/config.toml` (see `config.example.toml`). Optional `[shell].allowlist` prefixes restrict `run_command`; `require_approval = true` or an allowlist block triggers a **y/n** prompt in the TUI before the shell runs. Web search is optional too: set `BRAVE_SEARCH_API_KEY` (or `[web].brave_api_key`) to enable the `web_search` tool.
 
 ## Usage
 
 ```bash
-# First run: auto-imports from OpenCode / Claude Code / Codex / Aider on this machine
+# First run: auto-imports from OpenCode / Claude Code / Codex / Aider / pi / Cursor on this machine
 export MOONSHOT_API_KEY=...   # if not already in imported config
-lightrs --model kimi-k2-0905-preview
+freeloop --model kimi-k2-0905-preview
 
 # See what would migrate
-lightrs migrate --dry-run
+freeloop migrate --dry-run
 
 # Setup health (keys, workdir, rg)
-lightrs doctor --check
+freeloop doctor --check
 
 # One-shot prompt (no TUI); add --approve-shell for scripts with shell tools
-lightrs exec -p "summarize this repo in one paragraph"
-lightrs exec -p "run cargo test" --approve-shell --json
-lightrs exec -p "summarize src" --jsonl   # streaming turn/item JSONL events
+freeloop exec -p "summarize this repo in one paragraph"
+freeloop exec -p "run cargo test" --approve-shell --json
+freeloop exec -p "summarize src" --jsonl   # streaming turn/item JSONL events
 
-# Install skills/commands from a repo or local dir (~/.config/lightrs/skills, ~/.claude/commands)
-lightrs add https://github.com/user/agent-resources
-lightrs add ./my-skills
+# Install skills/commands from a repo or local dir (~/.config/freeloop/skills, ~/.claude/commands)
+freeloop add https://github.com/user/agent-resources
+freeloop add ./my-skills
 
-# Trust this repo's .lightrs/config.toml for one run (or /trust inside the TUI to persist)
-lightrs --trust
+# Trust this repo's .freeloop/config.toml for one run (or /trust inside the TUI to persist)
+freeloop --trust
 
-# same as: lightrs tui --provider kimi
+# same as: freeloop tui --provider kimi
 
 # GLM
 export ZAI_API_KEY=...
-lightrs --provider glm --model glm-4.6
+freeloop --provider glm --model glm-4.6
 
 # MiniMax
 export MINIMAX_API_KEY=...
-lightrs --provider minimax --model MiniMax-M2.1
+freeloop --provider minimax --model MiniMax-M2.1
 
 # Custom base URL (proxy / China endpoint)
-lightrs --provider kimi --base-url https://api.moonshot.cn/v1
+freeloop --provider kimi --base-url https://api.moonshot.cn/v1
 ```
 
 ### Keys in TUI
@@ -95,18 +95,18 @@ lightrs --provider kimi --base-url https://api.moonshot.cn/v1
 - Transcript: **Markdown** (tables, bold/links/blockquotes), **syntect** code, **Mermaid** (real ASCII layout: boxed nodes + `▼`/`►` connectors for `flowchart TD`/`LR`), collapsible **tool** rows (mouse or `o`) that appear live (`◌ … running`) and show elapsed time, unified diff on **write/patch**; `[sys]` status lines use ▏ bars (live only — not saved in session JSON)
 - **Mouse wheel**, **↑/↓**, **PgUp/PgDn**, **Home/End** — scroll transcript (when the input line is empty)
 - **Drag-select + Cmd/Ctrl+C** — copy any transcript text (drags are left to the terminal, so selection always works)
-- **Terminal title** — window/tab shows `lightrs · dir[:branch]` and a `●` while the agent is working
+- **Terminal title** — window/tab shows `freeloop · dir[:branch]` and a `●` while the agent is working
 - **Click** a tool row or **`o`** — expand/collapse tool detail; **`/copy`** for clean clipboard text
 
-The agent can **read/write/patch files** (patch tolerates minor whitespace drift), **`grep`** (literal search in tree), **list directories**, **run shell commands** (64 KiB output cap per stream), **calculate arithmetic** without shell execution, and maintain a **`todo_write`** task list (`.lightrs/todos.json`) under the configured working directory (same privilege as your user). Reads may extend to extra directories via `--add-dir <path>` (repeatable) or `extra_read_dirs` in the global `config.toml` — **read-only**; writes stay confined to the workdir.
+The agent can **read/write/patch files** (patch tolerates minor whitespace drift), **`grep`** (literal search in tree), **list directories**, **run shell commands** (64 KiB output cap per stream), **calculate arithmetic** without shell execution, and maintain a **`todo_write`** task list (`.freeloop/todos.json`) under the configured working directory (same privilege as your user). Reads may extend to extra directories via `--add-dir <path>` (repeatable) or `extra_read_dirs` in the global `config.toml` — **read-only**; writes stay confined to the workdir.
 
 **Optional reliability helpers:** `fallback_model` (top of `config.toml`, or `--fallback-model`) retries a failed model call once on a secondary model. `weak_model` (`--weak-model`) serves read-only steps on a cheaper model and escalates to `model` the moment a write/exec tool appears. `thinking = "high"` sends `reasoning_effort` verbatim on each request (providers without support may ignore/reject it — opt-in). `[shell].test_command` (e.g. `cargo test`) runs after every successful file edit — failures are handed back to the model to fix (`[shell].heal_steps`, default 3 per turn).
 
-**Project trust:** `<workdir>/.lightrs/config.toml` (shell policy, MCP/LSP servers, model) only applies to **trusted** workdirs — `/trust` in the TUI persists it (`[trust].dirs` in global config), `--trust` grants one run. Untrusted projects are skipped with a startup notice.
+**Project trust:** `<workdir>/.freeloop/config.toml` (shell policy, MCP/LSP servers, model) only applies to **trusted** workdirs — `/trust` in the TUI persists it (`[trust].dirs` in global config), `--trust` grants one run. Untrusted projects are skipped with a startup notice.
 
 **Context stays bounded:** past ~32k estimated tokens, old tool results and `tool_calls` argument bodies are stubbed automatically; past ~64k, the oldest user turns are dropped (current turn is never touched). `/compact` does the same on demand. Full policy: [`docs/context.md`](docs/context.md).
 
-**Per-project config:** `<workdir>/.lightrs/config.toml` can set `model`, `fallback_model`, `weak_model`, and `[shell]` for just that repo (e.g. its own `test_command` for the heal loop). Provider, base URL, and keys are ignored there — see `config.example.toml`.
+**Per-project config:** `<workdir>/.freeloop/config.toml` can set `model`, `fallback_model`, `weak_model`, and `[shell]` for just that repo (e.g. its own `test_command` for the heal loop). Provider, base URL, and keys are ignored there — see `config.example.toml`.
 
 ### ACP (Agent Client Protocol)
 
@@ -114,8 +114,8 @@ Run as an ACP **agent** on stdio for editors (Zed, JetBrains, etc.):
 
 ```bash
 # included in the default install; minimal builds need `--features acp,acp-v2`
-lightrs acp --provider kimi
-lightrs acp --protocol v2   # draft ACP v2 session lifecycle
+freeloop acp --provider kimi
+freeloop acp --protocol v2   # draft ACP v2 session lifecycle
 ```
 
 When an ACP client advertises form elicitation, `ask_user` asks one free-text
@@ -130,21 +130,21 @@ Wire the binary in your client’s agent settings (command + same env vars as th
 Copy model connection settings, MCP config, skills paths, instructions/rules, and hook metadata:
 
 ```bash
-lightrs import opencode
-lightrs import opencode --config ~/.config/opencode/opencode.json --project ./opencode.json
+freeloop import opencode
+freeloop import opencode --config ~/.config/opencode/opencode.json --project ./opencode.json
 ```
 
-Writes under `~/.config/lightrs/` (`config.toml` or `opencode-import.toml`, `mcp.json`, `skills/`, `rules/`, `hooks/`). API keys are copied into TOML locally — keep that directory private.
+Writes under `~/.config/freeloop/` (`config.toml` or `opencode-import.toml`, `mcp.json`, `skills/`, `rules/`, `hooks/`). API keys are copied into TOML locally — keep that directory private.
 
-**MCP:** `mcp.json` is saved for your reference (same shape as OpenCode/Cursor). To actually run servers, add them under `[mcp.<name>]` in `config.toml` — lightrs spawns them on demand for the `mcp_call` tool.
+**MCP:** `mcp.json` is saved for your reference (same shape as OpenCode/Cursor). To actually run servers, add them under `[mcp.<name>]` in `config.toml` — freeloop spawns them on demand for the `mcp_call` tool.
 
-At runtime, lightrs **discovers skills** from that tree plus `~/.cursor/skills`, `~/.claude/skills`, `~/.agents/skills`, `~/.pi/agent/skills`, and `~/.codex/skills`, puts a compact catalog in the system prompt, and loads full skill text when you use `$skill-name` in a message (same idea as OpenCode/pi/Codex-style skills).
+At runtime, freeloop **discovers skills** from that tree plus `~/.cursor/skills`, `~/.claude/skills`, `~/.agents/skills`, `~/.pi/agent/skills`, and `~/.codex/skills`, puts a compact catalog in the system prompt, and loads full skill text when you use `$skill-name` in a message (same idea as OpenCode/pi/Codex-style skills).
 
 ## Design
 
 - One OpenAI-compatible HTTP client for all backends (optional streaming SSE)
-- Fixed tool set (17): fs read/write/patch/multi-edit, `grep`, `list_dir`, `glob_file_search`, `run_command`, `background_task`, `calculate`, `todo_write`, `web_fetch`, `web_search`, `ask_user`, `spawn_agent` (sub-agents — writable children run in a `codebox` git-worktree sandbox that auto-merges on success when the `codebox` binary is installed; `LIGHTTRS_SUBAGENT_SANDBOX=0` opts out), `mcp_call` + `lsp` (stdio servers, config-declared)
-- Tokio agent worker + sync TUI thread; per-project session JSON under `~/.config/lightrs/sessions/` (user/agent/tool turns; ephemeral `[sys]` omitted)
+- Fixed tool set (17): fs read/write/patch/multi-edit, `grep`, `list_dir`, `glob_file_search`, `run_command`, `background_task`, `calculate`, `todo_write`, `web_fetch`, `web_search`, `ask_user`, `spawn_agent` (sub-agents — writable children run in a `codebox` git-worktree sandbox that auto-merges on success when the `codebox` binary is installed; `FREELOOP_SUBAGENT_SANDBOX=0` opts out), `mcp_call` + `lsp` (stdio servers, config-declared)
+- Tokio agent worker + sync TUI thread; per-project session JSON under `~/.config/freeloop/sessions/` (user/agent/tool turns; ephemeral `[sys]` omitted)
 - Main crates: `ratatui`, `reqwest`, `pulldown-cmark`, `syntect`, `similar` (write diffs)
 
 ### Formal verification
@@ -155,11 +155,11 @@ See `ARCHITECTURE.md`, `SPEC.md`, and `TODO.md`.
 
 ## Competitive landscape
 
-Compared 2026-11-16 against Claude Code, Codex CLI, OpenCode, and pi — ✅ shipped · ◐ partial · — absent · ⛔ deliberate non-goal (SPEC.md).
+Compared against Claude Code, Codex CLI, OpenCode, and pi (rounds 1–9, latest 2026-12-18 — full history in TODO.md) — ✅ shipped · ◐ partial · — absent · ⛔ deliberate non-goal (SPEC.md).
 
-| Area | lightrs | CC | Codex | OpenCode | pi |
+| Area | freeloop | CC | Codex | OpenCode | pi |
 |---|---|---|---|---|---|
-| Stack / footprint | Rust, ~4.2M bin, 13 deps | Node/TS | Rust | TS/Bun + Go TUI | TS |
+| Stack / footprint | Rust, ~5.3M bin, 12 deps | Node/TS | Rust | TS/Bun + Go TUI | TS |
 | Providers | GLM/Kimi/MiniMax + any OpenAI-compat | Anthropic | OpenAI | 75+ | multi |
 | Tools | 17, all bounded | ~15 | shell+patch | ~12 + LSP | 8 + ext |
 | Web fetch | ✅ | ✅ | ✅ | ✅ | ext |
@@ -173,6 +173,6 @@ Compared 2026-11-16 against Claude Code, Codex CLI, OpenCode, and pi — ✅ shi
 | Bounded reads everywhere | ✅ | ◐ | ◐ | ◐ | — |
 | ACP v1+v2 | ✅ | SDK | cloud/IDE | ✅/serve | RPC/SDK |
 
-**Gaps worth adopting** (ranked in TODO brainstorm): all adopted — `web_fetch`, plan mode, `/fork` + `/resume`, `[shell].format_command`, turn-end bell, `--output-schema`, `ask_user`.
+**Gaps worth adopting** (ranked in TODO brainstorm): all shipped — `web_fetch`, plan mode, `/fork` + `/resume`, `[shell].format_command`, turn-end bell, `--output-schema`, `ask_user`. Latest intel round (9, 2026-12-18): two open Tier-A candidates (model identity in the system prompt following weak-model switches; compaction-growth audit) tracked in TODO.md; `/review` verified already shipping.
 
 **Deliberate non-goals**: hooks, keyring, own worktree management (sub-agent isolation delegates to the sibling `codebox` tool when installed), semantic index, tree-sitter, plugins, vim mode, image input/OCR, PDF extraction, browser OAuth flows, realtime websocket steering, Watsonx-specific backend support, provider-cost tables, share links. (MCP/sub-agents/LSP/OS-sandbox graduated from this list — see the lean implementations above.)

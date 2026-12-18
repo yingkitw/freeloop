@@ -710,7 +710,7 @@ mod tests {
     fn project_command_kicks_expanded_prompt() {
         // run_slash rescans `.claude/commands/` from the workdir on each
         // unknown `/name` — the command file must exist on disk.
-        let dir = std::env::temp_dir().join(format!("lightrs-pcmd-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-pcmd-{}", std::process::id()));
         std::fs::create_dir_all(dir.join(".claude/commands")).unwrap();
         std::fs::write(dir.join(".claude/commands/audit.md"), "Audit the diff.").unwrap();
 

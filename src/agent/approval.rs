@@ -66,7 +66,7 @@ pub(crate) fn resolve_shell_gate(
         }),
         _ => Ok(ShellGate::Denied(
             if headless {
-                "error: shell command requires TUI approval (use lightrs TUI or relax [shell] in config)"
+                "error: shell command requires TUI approval (use freeloop TUI or relax [shell] in config)"
             } else {
                 "error: user denied shell command"
             }
@@ -328,6 +328,7 @@ pub(crate) async fn spawn_agent_outcome(
     // Rebuild the prompt so the inherited catalog + mode are visible.
     child.ensure_system_prompt();
     let child = std::sync::Arc::new(tokio::sync::Mutex::new(child));
+    let child_for_stats = child.clone();
     // Boxed: spawn_agent → run_user_turn → spawn_agent is async recursion.
     let fut = Box::pin(super::Agent::run_user_turn_shared(
         child,
@@ -341,6 +342,12 @@ pub(crate) async fn spawn_agent_outcome(
         Ok(text) => (text, true),
         Err(e) => (format!("error: sub-agent failed: {e:#}"), false),
     };
+    // Fold the child's spent usage into the parent's totals (pi `appendUsage`
+    // parity) — otherwise the child's token spend dies with the dropped child
+    // agent and the parent's turn line + `/status` undercount. The child lock
+    // is released before the parent lock is taken (no nested locks).
+    let child_usage = child_for_stats.lock().await.token_stats;
+    parent.lock().await.token_stats.merge_subagent(&child_usage);
     let mut out = body;
     if let Some(sb) = sandbox {
         match sb {
@@ -604,7 +611,7 @@ mod tests {
     /// path (a real repo + installed codebox would create actual sandboxes).
     fn tmp_workdir() -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "lightrs-agent-test-{}-{}",
+            "freeloop-agent-test-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -664,6 +671,75 @@ mod tests {
                 .unwrap_or_default()
                 .contains("child task")
         }));
+    }
+
+    #[tokio::test]
+    async fn spawn_agent_usage_folds_into_parent_stats() {
+        use crate::provider::MockModel;
+        let wd = tmp_workdir();
+        let tool_call_msg = crate::chat::ApiMessage {
+            role: crate::chat::ApiRole::Assistant,
+            content: None,
+            tool_calls: Some(vec![ToolCall {
+                id: "s1".into(),
+                call_type: "function".into(),
+                function: FunctionCall {
+                    name: "spawn_agent".into(),
+                    arguments: r#"{"prompt":"child task"}"#.into(),
+                },
+            }]),
+            tool_call_id: None,
+            name: None,
+            reasoning_content: None,
+        };
+        let usage = |p: u32, c: u32| {
+            Some(crate::chat::TokenUsage {
+                prompt_tokens: Some(p),
+                completion_tokens: Some(c),
+                total_tokens: None,
+            })
+        };
+        let reply_with_usage = |text: &str, p: u32, c: u32| {
+            (
+                crate::chat::ApiMessage {
+                    role: crate::chat::ApiRole::Assistant,
+                    content: Some(serde_json::Value::String(text.into())),
+                    tool_calls: None,
+                    tool_call_id: None,
+                    name: None,
+                    reasoning_content: None,
+                },
+                Some("stop".into()),
+                usage(p, c),
+            )
+        };
+        // Shared mock: parent spawn call (no usage) → child turn (100/20) →
+        // parent final (10/5).
+        let mock = std::sync::Arc::new(MockModel::new(
+            "m",
+            vec![
+                Ok((tool_call_msg, Some("tool_calls".into()), None)),
+                Ok(reply_with_usage("child answer", 100, 20)),
+                Ok(reply_with_usage("parent final", 10, 5)),
+            ],
+        ));
+        let agent = std::sync::Arc::new(tokio::sync::Mutex::new(
+            crate::agent::Agent::new_shared(
+                mock.clone(),
+                std::sync::Arc::from(wd.as_path()),
+                ShellPolicy::default(),
+                0,
+            ),
+        ));
+        let (_tx, rx) = watch::channel(false);
+        crate::agent::Agent::run_user_turn_shared(agent.clone(), "go".into(), |_| {}, rx, None, None)
+            .await
+            .unwrap();
+        let g = agent.lock().await;
+        assert_eq!(g.token_stats.turn_prompt, 110, "child usage joins the parent's turn");
+        assert_eq!(g.token_stats.turn_completion, 25);
+        assert_eq!(g.token_stats.session_prompt, 110);
+        assert_eq!(g.token_stats.turn_calls, 2, "child steps are not parent steps");
     }
 
     #[tokio::test]

@@ -6,6 +6,8 @@ use std::path::Path;
 use proptest::prelude::*;
 
 use crate::config::{validate_read_path, validate_work_path};
+use crate::agent::context::wire::{stamp_model_label, MODEL_LABEL_MARKER};
+use crate::chat::ApiMessage;
 use crate::tools::redact::{REDACTED, redact_secrets};
 use crate::tools::shell::{escape_controls, strip_ansi};
 use crate::tools::truncate_bytes;
@@ -56,11 +58,64 @@ fn metadata_table_hosts_denied() {
 }
 
 fn temp_workdir(label: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("lightrs-formal-{label}-{}", std::process::id()))
+    std::env::temp_dir().join(format!("freeloop-formal-{label}-{}", std::process::id()))
 }
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(16))]
+
+    #[test]
+    fn stamp_model_label_is_an_idempotent_projection(
+        base in "[^\u{0000}]{0,80}",
+        m1 in "[^\u{0000}]{0,40}",
+        m2 in "[^\u{0000}]{1,40}",
+    ) {
+        // Algebraic contract of the wire model label: restamping never grows
+        // the label stack and never loses the original prompt — stamp(stamp(x,
+        // m1), m2) == stamp(x, m2) for non-empty m2. This is what makes the
+        // per-request stamp safe across weak→primary escalation, `/model`
+        // switches, and fallback retries.
+        let mk = |m: &str| {
+            let mut msgs = vec![ApiMessage::system(&base)];
+            stamp_model_label(&mut msgs, m);
+            msgs
+        };
+        let once = mk(&m2);
+        let twice = {
+            let first = mk(&m1);
+            let mut again = first.clone();
+            stamp_model_label(&mut again, &m2);
+            again
+        };
+        prop_assert_eq!(twice[0].text_content(), once[0].text_content());
+    }
+
+    #[test]
+    fn stamp_model_label_appends_marker_free_model_exactly_once(
+        base in "[^\u{0000}]{0,80}",
+        model in "[^\\n: ]{0,30}",
+    ) {
+        // Marker-free model: output = base + marker + model (exactly one
+        // marker, base preserved as prefix).
+        if model.is_empty() {
+            return Ok(()); // empty model is the no-op arm, covered below
+        }
+        let mut msgs = vec![ApiMessage::system(&base)];
+        stamp_model_label(&mut msgs, &model);
+        let text = msgs[0].text_content().unwrap();
+        let expected = format!("{MODEL_LABEL_MARKER}{model}");
+        prop_assert_eq!(text.matches(MODEL_LABEL_MARKER).count(), 1);
+        prop_assert!(text.ends_with(&expected));
+        prop_assert!(text.starts_with(base.as_str()));
+    }
+
+    #[test]
+    fn stamp_model_label_empty_model_is_identity(s in "[^\u{0000}]{0,80}") {
+        let mut msgs = vec![ApiMessage::system(&s)];
+        stamp_model_label(&mut msgs, "");
+        let text = msgs[0].text_content();
+        prop_assert_eq!(text.as_deref(), Some(s.as_str()));
+    }
 
     #[test]
     fn validate_work_path_accepts_nested_file(name in "[a-z][a-z0-9]{0,12}") {

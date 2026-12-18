@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use crate::config::config_path;
 use crate::opencode;
 
-/// If `~/.config/lightrs/config.toml` is missing, import from the best local agent config found.
+/// If `~/.config/freeloop/config.toml` is missing, import from the best local agent config found.
 pub fn bootstrap_if_needed() -> Result<Option<String>> {
     if config_path().exists() {
         return Ok(None);
@@ -25,7 +25,7 @@ pub fn bootstrap_if_needed() -> Result<Option<String>> {
         return Ok(None);
     };
   eprintln!(
-        "lightrs: no config.toml — migrating from {} ({})",
+        "freeloop: no config.toml — migrating from {} ({})",
         tool.name,
         tool.config_path.display()
     );

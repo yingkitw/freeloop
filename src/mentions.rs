@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn api_attach_is_capped() {
-        let dir = std::env::temp_dir().join(format!("lightrs-attach-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-attach-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.txt"), "hello").unwrap();
@@ -114,8 +114,8 @@ mod tests {
     #[test]
     fn api_attach_reaches_extra_root() {
         let tag = std::process::id();
-        let dir = std::env::temp_dir().join(format!("lightrs-att-{tag}"));
-        let root = std::env::temp_dir().join(format!("lightrs-att-root-{tag}"));
+        let dir = std::env::temp_dir().join(format!("freeloop-att-{tag}"));
+        let root = std::env::temp_dir().join(format!("freeloop-att-root-{tag}"));
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&dir).unwrap();

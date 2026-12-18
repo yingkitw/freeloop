@@ -116,7 +116,7 @@ fn start(
     }
     if !bypass_allowlist && !policy.is_allowed(command) {
         bail!(
-            "command blocked by shell allowlist (configure [shell].allowlist in ~/.config/lightrs/config.toml): {command}"
+            "command blocked by shell allowlist (configure [shell].allowlist in ~/.config/freeloop/config.toml): {command}"
         );
     }
     prune_finished();
@@ -482,7 +482,7 @@ mod tests {
     #[test]
     fn cancel_prevents_a_delayed_marker_write() {
         let marker = std::env::temp_dir().join(format!(
-            "lightrs-bg-cancel-marker-{}",
+            "freeloop-bg-cancel-marker-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_file(&marker);

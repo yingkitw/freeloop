@@ -23,7 +23,7 @@ pub(crate) const MOUSE_ON: &str = "\x1b[?1000h\x1b[?1006h";
 /// Disable every mouse mode (also `?1002` in case a previous session left it on).
 pub(crate) const MOUSE_OFF: &str = "\x1b[?1006l\x1b[?1002l\x1b[?1000l";
 
-/// OSC 2 title escape — window/tab shows `lightrs · dir[:branch]` + `· ●` when
+/// OSC 2 title escape — window/tab shows `freeloop · dir[:branch]` + `· ●` when
 /// busy. Control bytes are stripped so a hostile branch/dir name can't inject
 /// escapes into the terminal.
 pub(crate) fn title_escape(dir: &std::path::Path, branch: Option<&str>, busy: bool) -> String {
@@ -37,7 +37,7 @@ pub(crate) fn title_escape(dir: &std::path::Path, branch: Option<&str>, busy: bo
         .map(|s| s.to_string_lossy().into_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| dir.display().to_string());
-    let mut label = format!("lightrs · {}", clean(&base));
+    let mut label = format!("freeloop · {}", clean(&base));
     if let Some(b) = branch {
         label.push(':');
         label.push_str(&clean(b));
@@ -54,9 +54,9 @@ mod tests {
     fn title_escape_sanitizes_and_marks_busy() {
         let dir = std::path::Path::new("/tmp/proj");
         let ready = super::title_escape(dir, Some("main"), false);
-        assert_eq!(ready, "\x1b]2;lightrs · proj:main\x07");
+        assert_eq!(ready, "\x1b]2;freeloop · proj:main\x07");
         let busy = super::title_escape(dir, None, true);
-        assert_eq!(busy, "\x1b]2;lightrs · proj · ●\x07");
+        assert_eq!(busy, "\x1b]2;freeloop · proj · ●\x07");
         let dirty = super::title_escape(std::path::Path::new("/tmp/a\x1bb"), None, false);
         assert!(!dirty[2..].contains('\x1b'));
     }

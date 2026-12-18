@@ -131,7 +131,7 @@ pub struct AppConfig {
     pub mcp: crate::mcp::McpSpecs,
     /// `[lsp.<lang>]` — lang → (stdio command, extensions) for the `lsp` tool.
     pub lsp: crate::lsp::LspSpecs,
-    /// A `.lightrs/config.toml` existed at load but was skipped — the dir
+    /// A `.freeloop/config.toml` existed at load but was skipped — the dir
     /// isn't in `[trust].dirs`. Surfaced as a `[sys]` notice at session start.
     pub untrusted_project: bool,
     /// `--trust` run-scoped override — honored again by `/reload`.
@@ -224,7 +224,7 @@ impl AppConfig {
         .or_else(|_| std::env::current_dir())
         .context("resolve working directory")?;
 
-        // Per-project overlay: `<workdir>/.lightrs/config.toml` (safe subset
+        // Per-project overlay: `<workdir>/.freeloop/config.toml` (safe subset
         // only) — gated on project trust: the overlay can auto-execute
         // (`[shell].test_command`, `[mcp]`/`[lsp]` spawns), so an untrusted
         // dir's file is skipped until `/trust` or `--trust`.
@@ -240,7 +240,7 @@ impl AppConfig {
         let model = model.ok_or_else(|| {
             let hint = provider.default_model();
             anyhow::anyhow!(
-                "no model configured (pass --model e.g. `{hint}` or run `lightrs migrate`).\n\n{}",
+                "no model configured (pass --model e.g. `{hint}` or run `freeloop migrate`).\n\n{}",
                 format_scan_report(&scan_local_tools())
             )
         })?;
@@ -311,7 +311,7 @@ impl AppConfig {
         file::resolve_api_key(&ModelFlags::default(), file.as_ref(), provider)
     }
 
-    /// Re-read `config.toml` + `.lightrs/config.toml` and apply `[shell]` (model/provider need restart).
+    /// Re-read `config.toml` + `.freeloop/config.toml` and apply `[shell]` (model/provider need restart).
     pub fn reload_shell_from_file(&mut self) -> Result<String> {
         let path = config_path();
         let file = file::load_config_file()?;
@@ -331,9 +331,9 @@ impl AppConfig {
         self.format_command = format_command;
         self.heal_steps = heal_steps;
         let project_note = if project.is_some() {
-            " + project .lightrs/config.toml"
+            " + project .freeloop/config.toml"
         } else if skipped {
-            " (project .lightrs/config.toml skipped — dir untrusted)"
+            " (project .freeloop/config.toml skipped — dir untrusted)"
         } else {
             ""
         };
@@ -519,7 +519,7 @@ mod path_tests {
 
     #[test]
     fn resolve_output_allows_new_file() {
-        let dir = std::env::temp_dir().join(format!("lightrs-path-out-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-path-out-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let path = resolve_work_output_path(&dir, Path::new("out/new.md")).unwrap();
@@ -529,7 +529,7 @@ mod path_tests {
 
     #[test]
     fn resolve_output_rejects_parent_escape() {
-        let dir = std::env::temp_dir().join(format!("lightrs-path-esc-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-path-esc-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let err = resolve_work_output_path(&dir, Path::new("../escape.md"))
@@ -541,7 +541,7 @@ mod path_tests {
 
     #[test]
     fn resolve_output_absolute_new_file_under_workdir() {
-        let dir = std::env::temp_dir().join(format!("lightrs-path-abs-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-path-abs-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let target = dir.join("new.md");
@@ -552,7 +552,7 @@ mod path_tests {
 
     #[test]
     fn read_path_accepts_extra_root_rejects_outsiders() {
-        let base = std::env::temp_dir().join(format!("lightrs-rr-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("freeloop-rr-{}", std::process::id()));
         let work = base.join("work");
         let extra = base.join("extra");
         let outside = base.join("outside");

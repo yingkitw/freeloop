@@ -1,4 +1,4 @@
-//! End-to-end ACP validation: spawn `lightrs acp` and speak real NDJSON
+//! End-to-end ACP validation: spawn `freeloop acp` and speak real NDJSON
 //! JSON-RPC over stdio against the shared mock provider — initialize,
 //! session/new, session/prompt (streamed chunks + stop reason), and
 //! session/cancel mid-turn. Feature-gated: `cargo test --features acp`.
@@ -17,13 +17,13 @@ use support::{serve_bodies, serve_bodies_then_hang, sse_calls, sse_text};
 const T: Duration = Duration::from_secs(20);
 
 fn tmp(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("lightrs-acp-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeloop-acp-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-/// Spawned `lightrs acp` child + its stdout as an mpsc line channel.
+/// Spawned `freeloop acp` child + its stdout as an mpsc line channel.
 struct Acp {
     child: Child,
     stdin: ChildStdin,
@@ -32,7 +32,7 @@ struct Acp {
 
 impl Acp {
     fn spawn(home: &PathBuf, base: &str, extra: &[&str]) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_lightrs"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_freeloop"))
             .args([
                 "--provider",
                 "kimi",
@@ -59,7 +59,7 @@ impl Acp {
                 Stdio::from(f)
             })
             .spawn()
-            .expect("spawn lightrs acp");
+            .expect("spawn freeloop acp");
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();
@@ -126,7 +126,7 @@ fn acp_v1_full_session_lifecycle() {
         "params":{"protocolVersion":1,"clientCapabilities":{}}}));
     let init = acp.wait(|m| m["id"] == 0);
     assert_eq!(init["result"]["protocolVersion"], 1, "init: {init}");
-    assert_eq!(init["result"]["agentInfo"]["name"], "lightrs");
+    assert_eq!(init["result"]["agentInfo"]["name"], "freeloop");
     assert_eq!(
         init["result"]["agentCapabilities"]["loadSession"], true,
         "load: {init}"
@@ -210,7 +210,7 @@ fn acp_v1_full_session_lifecycle() {
         .collect();
     assert!(streamed.contains("memory added (project)"), "streamed: {streamed}");
     assert_eq!(frames.last().unwrap()["result"]["stopReason"], "end_turn");
-    assert!(home.join(".lightrs/memory.json").is_file());
+    assert!(home.join(".freeloop/memory.json").is_file());
 
     // Context-changing built-ins emit a fresh usage update even though no
     // model turn runs — otherwise clients keep showing pre-clear pressure.

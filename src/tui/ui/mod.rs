@@ -123,6 +123,72 @@ mod tests {
     }
 
     #[test]
+    fn draw_input_renders_write_approval_banner() {
+        let (mut app, agent) = fixture();
+        use crate::tools::{PreviewContent, WritePreview};
+        use crate::tui::WriteApproval;
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        let diff = crate::chat::FileDiffUi {
+            path: "a.rs".into(),
+            unified: "--- /dev/null\n+++ b/a.rs\n+added line\n".into(),
+            lines_added: 1,
+            lines_removed: 0,
+            is_new_file: true,
+        };
+        app.pending_write_approval = Some(WriteApproval {
+            previews: vec![
+                WritePreview {
+                    label: "src/a.rs".into(),
+                    content: Some(PreviewContent {
+                        path: "a.rs".into(),
+                        old_text: None,
+                        new_text: "added line\n".into(),
+                        diff,
+                    }),
+                },
+                WritePreview { label: "src/b.rs".into(), content: None },
+            ],
+            reply: tx,
+        });
+        let text = draw_text(&mut app, &agent, 80, 24);
+        assert!(text.contains("src/a.rs (+1 −0)"), "file count line missing:\n{text}");
+        assert!(text.contains("src/b.rs"), "preview-less file missing:\n{text}");
+        assert!(text.contains("+added line"), "diff body missing:\n{text}");
+    }
+
+    #[test]
+    fn draw_input_summarizes_shell_approval_over_three_lines() {
+        let (mut app, agent) = fixture();
+        use crate::tui::CommandApproval;
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        app.pending_approval = Some(CommandApproval {
+            commands: vec![
+                "cargo test".into(),
+                "cargo build".into(),
+                "git status".into(),
+                "ls -la".into(),
+                "pwd".into(),
+            ],
+            reply: tx,
+        });
+        let text = draw_text(&mut app, &agent, 80, 24);
+        assert!(text.contains("cargo test"), "first command missing:\n{text}");
+        // The block fits 3 rows: 2 commands + the overflow summary — the
+        // summary must be visible, not clipped off as a 4th row.
+        assert!(text.contains("+3 more"), "overflow summary missing:\n{text}");
+        assert!(!text.contains("pwd"), "5th command must be summarized away:\n{text}");
+    }
+
+    #[test]
+    fn input_cursor_at_end_tracks_newlines() {
+        use super::chrome::input_cursor_at_end;
+        assert_eq!(input_cursor_at_end(""), (0, 0));
+        assert_eq!(input_cursor_at_end("abc"), (0, 3));
+        assert_eq!(input_cursor_at_end("abc\n"), (1, 0));
+        assert_eq!(input_cursor_at_end("a\nbc\nd"), (2, 1));
+    }
+
+    #[test]
     fn draw_pending_tool_and_branch() {
         let (mut app, mut agent) = fixture();
         app.git_branch = Some("main".into());

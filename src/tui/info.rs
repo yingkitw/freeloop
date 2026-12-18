@@ -75,7 +75,7 @@ pub fn header_lines(cfg: &AppConfig, context_usage: &str, app: &App, width: u16)
     };
     let line1 = truncate_end(
         &format!(
-            "lightrs {} · {} · {} · {}",
+            "freeloop {} · {} · {} · {}",
             env!("CARGO_PKG_VERSION"),
             provider_name(cfg.provider),
             cfg.model,
@@ -115,7 +115,7 @@ pub fn header_compact(cfg: &AppConfig, context_usage: &str, app: &App, width: u1
     );
     truncate_end(
         &format!(
-            "lightrs · {} · {} · {} · {} · {}",
+            "freeloop · {} · {} · {} · {} · {}",
             provider_name(cfg.provider),
             cfg.model,
             state_label,
@@ -166,12 +166,15 @@ pub fn truncate_middle(s: &str, max: usize) -> String {
 
 /// Current git branch for the header path label (`work:main`). Reads
 /// `.git/HEAD` directly — handles linked worktrees (`.git` file) and detached
-/// HEAD (short sha). `None` outside a repo.
+/// HEAD (short sha). `None` outside a repo. Both reads are bounded (4 KiB —
+/// HEAD is a one-line ref): `.git`/`HEAD` are repo-controlled files, so a
+/// giant planted file must not load whole for a display label.
 pub fn git_branch_label(dir: &std::path::Path) -> Option<String> {
+    const GIT_READ_MAX: u64 = 4 * 1024;
     let git = dir.join(".git");
     let head = if git.is_file() {
         // Worktree/submodule: `.git` is a file pointing at the real gitdir.
-        let text = std::fs::read_to_string(&git).ok()?;
+        let text = crate::tools::read_to_string_capped(&git, GIT_READ_MAX)?;
         let gd = text.trim().strip_prefix("gitdir:")?.trim();
         let gd = if std::path::Path::new(gd).is_absolute() {
             std::path::PathBuf::from(gd)
@@ -182,7 +185,7 @@ pub fn git_branch_label(dir: &std::path::Path) -> Option<String> {
     } else {
         git.join("HEAD")
     };
-    let head = std::fs::read_to_string(head).ok()?;
+    let head = crate::tools::read_to_string_capped(&head, GIT_READ_MAX)?;
     let head = head.trim();
     if let Some(r) = head.strip_prefix("ref: refs/heads/") {
         return Some(r.to_string());
@@ -272,7 +275,7 @@ mod tests {
         assert!(l2.contains("api.moonshot.ai/v1"));
 
         let compact = header_compact(&c, "~1k", &a, 120);
-        assert!(compact.contains("lightrs") && compact.contains(":main"));
+        assert!(compact.contains("freeloop") && compact.contains(":main"));
     }
 
     #[test]
@@ -305,6 +308,25 @@ mod tests {
         assert_eq!(super::git_branch_label(&det).as_deref(), Some("0123456"));
 
         assert_eq!(super::git_branch_label(&dir.join("nope")), None);
+    }
+
+    #[test]
+    fn git_branch_label_bounded_reads() {
+        // Repo-controlled `.git`/HEAD files must not load whole for a display
+        // label. The 4 KiB read cap bounds memory; label semantics for the
+        // truncated content are unchanged (a giant non-ref HEAD still maps
+        // through the detached-sha path — nonsense but harmless and bounded).
+        let dir = std::env::temp_dir().join(format!("lb-big-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::write(dir.join(".git/HEAD"), "x".repeat(64 * 1024)).unwrap();
+        assert_eq!(super::git_branch_label(&dir).as_deref(), Some("xxxxxxx"));
+
+        // Giant worktree `.git` pointer file: gitdir points nowhere → None.
+        let wt = dir.join("wt-big");
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(wt.join(".git"), format!("gitdir: {}", "x".repeat(64 * 1024))).unwrap();
+        assert_eq!(super::git_branch_label(&wt), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

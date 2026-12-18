@@ -96,7 +96,7 @@ impl AcpV1State {
     async fn alloc_session_id(&self) -> SessionId {
         let mut n = self.next_id.lock().await;
         *n += 1;
-        SessionId::new(format!("lightrs-{n}"))
+        SessionId::new(format!("freeloop-{n}"))
     }
 
     async fn insert_session(&self, cwd: PathBuf) -> anyhow::Result<(SessionId, bool)> {
@@ -177,7 +177,7 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
 
     Agent
         .v1()
-        .name("lightrs")
+        .name("freeloop")
         .on_receive_request(
             {
                 let state = Arc::clone(&state);
@@ -191,7 +191,7 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                     responder.respond(
                         InitializeResponse::new(request.protocol_version)
                             .agent_capabilities(AgentCapabilities::new().load_session(true))
-                            .agent_info(Implementation::new("lightrs", env!("CARGO_PKG_VERSION"))),
+                            .agent_info(Implementation::new("freeloop", env!("CARGO_PKG_VERSION"))),
                     )
                 }
             },
@@ -260,7 +260,7 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                                 && let Err(error) =
                                     send_usage_update(&connection, &id, &agent).await
                             {
-                                eprintln!("lightrs: usage_update failed: {error:#}");
+                                eprintln!("freeloop: usage_update failed: {error:#}");
                             }
                             Ok(())
                         }
@@ -306,7 +306,7 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                                 )
                                 .await
                             {
-                                eprintln!("lightrs: usage_update failed: {error:#}");
+                                eprintln!("freeloop: usage_update failed: {error:#}");
                             }
                             responder.respond(
                                 LoadSessionResponse::new()
@@ -357,7 +357,7 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                                 )
                                 .await
                             {
-                                eprintln!("lightrs: usage_update failed: {error:#}");
+                                eprintln!("freeloop: usage_update failed: {error:#}");
                             }
                             responder.respond(SetSessionModeResponse::new())
                         }
@@ -435,7 +435,7 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                                 if let Err(error) =
                                     send_usage_update(&task_conn, &session_id, &agent).await
                                 {
-                                    eprintln!("lightrs: usage_update failed: {error:#}");
+                                    eprintln!("freeloop: usage_update failed: {error:#}");
                                 }
                                 let guard = agent.lock().await;
                                 let _ = crate::session::save(&guard, &workdir);
@@ -578,7 +578,7 @@ mod tests {
         assert!(state.set_mode(&id, "bogus").await.is_err());
         assert!(
             state
-                .set_mode(&SessionId::new("lightrs-999"), "plan")
+                .set_mode(&SessionId::new("freeloop-999"), "plan")
                 .await
                 .is_err()
         );
@@ -627,14 +627,14 @@ mod tests {
     async fn cancel_missing_session_is_noop() {
         let state = AcpV1State::new(cfg());
         state
-            .cancel_turn(&SessionId::new("lightrs-999"))
+            .cancel_turn(&SessionId::new("freeloop-999"))
             .await;
         assert!(state.sessions.lock().await.is_empty());
     }
 
     #[test]
     fn expand_slash_dispatches_project_commands() {
-        let dir = std::env::temp_dir().join(format!("lightrs-acp-slash-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-acp-slash-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".claude/commands")).unwrap();
         std::fs::write(dir.join(".claude/commands/audit.md"), "Audit the diff.").unwrap();

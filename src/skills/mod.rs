@@ -1,4 +1,4 @@
-//! Agent skills: discover `SKILL.md` trees from lightrs + Cursor / Claude / OpenCode / pi / Codex layouts.
+//! Agent skills: discover `SKILL.md` trees from freeloop + Cursor / Claude / OpenCode / pi / Codex layouts.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -73,15 +73,15 @@ pub fn load(settings: &SkillsSettings) -> SkillCatalog {
     }
     let mut skills: Vec<SkillEntry> = by_id.into_values().collect();
     skills.sort_by(|a, b| a.id.cmp(&b.id));
-    let rules = load_rules(&config_dir("lightrs").join("rules"));
+    let rules = load_rules(&config_dir("freeloop").join("rules"));
     SkillCatalog { skills, rules }
 }
 
 pub fn default_skill_roots() -> Vec<PathBuf> {
     let home = crate::paths::home_dir();
-    let lightrs = config_dir("lightrs");
+    let freeloop = config_dir("freeloop");
     vec![
-        lightrs.join("skills"),
+        freeloop.join("skills"),
         home.join(".cursor/skills"),
         home.join(".cursor/skills-cursor"),
         home.join(".claude/skills"),
@@ -478,7 +478,7 @@ mod tests {
 
     #[test]
     fn discovers_skill_in_temp_dir() {
-        let root = std::env::temp_dir().join(format!("lightrs-skills-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("freeloop-skills-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let skill_dir = root.join("my-skill");
         fs::create_dir_all(&skill_dir).unwrap();
@@ -553,7 +553,7 @@ mod tests {
 
     #[test]
     fn load_picks_up_extra_paths() {
-        let root = std::env::temp_dir().join(format!("lightrs-skill-xp-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("freeloop-skill-xp-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let skill_dir = root.join("xtra");
         fs::create_dir_all(&skill_dir).unwrap();
@@ -662,7 +662,7 @@ mod tests {
 
     #[test]
     fn load_rules_chunk_cap_stops_at_char_boundary() {
-        let dir = std::env::temp_dir().join(format!("lightrs-rules-cap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-rules-cap-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         // chunk = "\n### r.md\n" + text + "\n": pad so 'é' straddles the cap.
@@ -675,7 +675,7 @@ mod tests {
 
     #[test]
     fn load_rules_sorts_and_skips_index() {
-        let dir = std::env::temp_dir().join(format!("lightrs-rules-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-rules-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("b.md"), "bee").unwrap();

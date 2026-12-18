@@ -268,7 +268,12 @@ impl Agent {
     fn build_chat_request(&mut self) -> ChatRequest {
         self.auto_compact_context();
         self.close_orphaned_tool_calls();
-        let messages = self.messages_for_request();
+        let model = if self.weak_active {
+            self.weak_model.clone().unwrap_or_default()
+        } else {
+            self.client.model().to_string()
+        };
+        let mut messages = self.messages_for_request();
         // One-time transparency note when the wire window first trims history.
         let wire_turns = super::context::user_turn_count(&messages);
         let history_turns = super::context::user_turn_count(&self.api_history);
@@ -278,12 +283,12 @@ impl Agent {
                 "context window: sending last {wire_turns} of {history_turns} turns to the model (history kept for /rewind; /clear resets)"
             ));
         }
+        // Wire-only system-prompt label: name the model actually being asked
+        // (weak vs primary — follows escalation, `/model` switches). pi v1.9.1:
+        // unnamed models skip reasoning; the stored prompt stays model-free.
+        super::context::stamp_model_label(&mut messages, &model);
         ChatRequest {
-            model: if self.weak_active {
-                self.weak_model.clone().unwrap_or_default()
-            } else {
-                self.client.model().to_string()
-            },
+            model,
             messages,
             tools: Some(tool_schemas()),
             tool_choice: Some(serde_json::json!("auto")),
@@ -325,6 +330,7 @@ impl Agent {
                 ));
                 let mut retry = request;
                 retry.model = fb.model().to_string();
+                super::context::stamp_model_label(&mut retry.messages, fb.model());
                 fb.send(retry, &mut on_apply, cancel).await
             }
             ok => ok,
@@ -961,9 +967,15 @@ mod model_tests {
         let mut a = agent();
         a.set_weak_model(Some("weak".into()));
         a.weak_active = true;
-        assert_eq!(a.build_chat_request().model, "weak");
+        let req = a.build_chat_request();
+        assert_eq!(req.model, "weak");
+        assert!(req.messages[0].text_content().unwrap().ends_with("\n\nmodel: weak"), "weak label stamped");
         a.weak_active = false;
-        assert_eq!(a.build_chat_request().model, "m");
+        let req = a.build_chat_request();
+        assert_eq!(req.model, "m");
+        assert!(req.messages[0].text_content().unwrap().ends_with("\n\nmodel: m"), "primary label replaces weak");
+        // Stored history keeps the model-free prompt.
+        assert!(!a.api_history[0].text_content().unwrap().contains("model: "));
     }
 
     #[test]

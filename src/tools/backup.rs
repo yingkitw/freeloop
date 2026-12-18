@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 
-const BACKUP_DIR: &str = ".lightrs/backups";
+const BACKUP_DIR: &str = ".freeloop/backups";
 
 /// Keep at most this many snapshots per workdir — `/undo` only ever reads
 /// the newest per path, so the tail is preserved and growth stays bounded.
@@ -44,7 +44,7 @@ pub fn snapshot_prior(workdir: &Path, file: &Path, content: &str) -> Result<Opti
     let dest = workdir.join(BACKUP_DIR).join(format!("{safe}.{ts}.bak"));
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).with_context(|| parent.display().to_string())?;
-        let _ = crate::tools::ensure_lightrs_dir(workdir);
+        let _ = crate::tools::ensure_freeloop_dir(workdir);
     }
     fs::write(&dest, content.as_bytes()).with_context(|| dest.display().to_string())?;
     prune_backups(workdir);
@@ -87,7 +87,7 @@ fn safe_rel(rel: &str) -> String {
     rel.replace('/', "__")
 }
 
-/// Map `.lightrs/backups/foo__bar.ts.123.bak` → `foo/bar.ts`.
+/// Map `.freeloop/backups/foo__bar.ts.123.bak` → `foo/bar.ts`.
 pub fn rel_from_backup_name(name: &str) -> Option<String> {
     let stem = name.strip_suffix(".bak")?;
     let (safe, ts) = stem.rsplit_once('.')?;
@@ -158,7 +158,7 @@ mod tests {
             let f = dir.join(format!("f{i}.txt"));
             snapshot_prior(&dir, &f, "v").unwrap();
         }
-        let baks = dir.join(".lightrs/backups");
+        let baks = dir.join(".freeloop/backups");
         let count = fs::read_dir(&baks).unwrap().count();
         assert_eq!(count, MAX_BACKUPS, "dir = {count} backups");
         // Undo path intact: newest snapshot for a recent file resolves.
@@ -181,7 +181,7 @@ mod tests {
     }
 
     fn tmp(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lightrs-backup-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-backup-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -193,7 +193,7 @@ mod tests {
         let file = dir.join("src/x.rs");
         let rel = snapshot_prior(&dir, &file, "v1").unwrap().unwrap();
         let bak = dir.join(&rel);
-        assert!(rel.starts_with(".lightrs/backups/"), "rel = {rel:?}");
+        assert!(rel.starts_with(".freeloop/backups/"), "rel = {rel:?}");
         assert_eq!(fs::read_to_string(&bak).unwrap(), "v1");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn latest_backup_picks_highest_timestamp() {
         let dir = tmp("latest");
-        let baks = dir.join(".lightrs/backups");
+        let baks = dir.join(".freeloop/backups");
         fs::create_dir_all(&baks).unwrap();
         fs::write(baks.join("a.txt.100.bak"), "old").unwrap();
         fs::write(baks.join("a.txt.200.bak"), "new").unwrap();
@@ -236,7 +236,7 @@ mod tests {
     #[test]
     fn restore_rejects_backup_that_maps_outside_workdir() {
         let dir = tmp("escape");
-        let baks = dir.join(".lightrs/backups");
+        let baks = dir.join(".freeloop/backups");
         fs::create_dir_all(&baks).unwrap();
         fs::write(baks.join("..__evil.txt.1.bak"), "payload").unwrap();
         assert!(restore_from_backup(&dir, "../evil.txt").is_err());

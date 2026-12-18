@@ -89,7 +89,7 @@ impl V2State {
             .map_err(|e| Error::internal_error().data(format!("{e:#}")))?;
         let mut n = self.next_id.lock().await;
         *n += 1;
-        let id = schema::SessionId::new(format!("lightrs-v2-{n}"));
+        let id = schema::SessionId::new(format!("freeloop-v2-{n}"));
         self.sessions.lock().await.insert(
             id.clone(),
             Session {
@@ -335,7 +335,7 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
 
     Agent
         .v2()
-        .name("lightrs")
+        .name("freeloop")
         .on_receive_request(
             {
                 let state = Arc::clone(&state);
@@ -349,7 +349,7 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                     responder.respond(
                         schema::InitializeResponse::new(
                             request.protocol_version,
-                            schema::Implementation::new("lightrs", env!("CARGO_PKG_VERSION")),
+                            schema::Implementation::new("freeloop", env!("CARGO_PKG_VERSION")),
                         )
                         .capabilities(
                             schema::AgentCapabilities::new()
@@ -645,7 +645,7 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                                             {
                                                 let mut update =
                                                     schema::ToolCallUpdate::new(format!(
-                                                        "lightrs-tool-{tool_index}"
+                                                        "freeloop-tool-{tool_index}"
                                                     ))
                                                     .name(name)
                                                     .title(title)
@@ -666,7 +666,7 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                                                 };
                                             schema::SessionUpdate::ToolCallUpdate(
                                                 schema::ToolCallUpdate::new(format!(
-                                                    "lightrs-tool-{tool_index}"
+                                                    "freeloop-tool-{tool_index}"
                                                 ))
                                                 .status(status)
                                                 .title(format!(
@@ -708,7 +708,7 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                                         let _ = tool_update(schema::SessionUpdate::PlanUpdate(
                                             schema::PlanUpdate::new(
                                                 schema::PlanUpdateContent::items(
-                                                    "lightrs-todo",
+                                                    "freeloop-todo",
                                                     entries,
                                                 ),
                                             ),

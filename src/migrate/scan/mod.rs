@@ -46,7 +46,7 @@ pub fn format_scan_report(tools: &[DetectedTool]) -> String {
             t.config_path.display()
         ));
     }
-    lines.push("Run `lightrs migrate` to import the highest-priority profile (OpenCode → Claude Code → Codex → Aider → Pi).".into());
+    lines.push("Run `freeloop migrate` to import the highest-priority profile (OpenCode → Claude Code → Codex → Aider → Pi).".into());
     lines.join("\n")
 }
 

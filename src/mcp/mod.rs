@@ -260,7 +260,7 @@ impl McpServer {
             json!({
                 "protocolVersion": "2024-11-05",
                 "capabilities": {},
-                "clientInfo": {"name": "lightrs", "version": "0.1"},
+                "clientInfo": {"name": "freeloop", "version": "0.1"},
             }),
         )
         .await
@@ -480,7 +480,7 @@ done
 
     #[tokio::test]
     async fn mcp_round_trips_over_stdio() {
-        let dir = std::env::temp_dir().join(format!("lightrs-mcp-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-mcp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let cmd = fake_server(&dir);
@@ -517,7 +517,7 @@ done
     /// dead entry must drop so the *following* call respawns.
     #[tokio::test]
     async fn dead_server_drops_and_respawns() {
-        let dir = std::env::temp_dir().join(format!("lightrs-mcp-dead-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-mcp-dead-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("short-lived.sh");
@@ -558,7 +558,7 @@ exit 0
     /// for the whole RPC timeout.
     #[tokio::test]
     async fn oversized_response_line_errors() {
-        let dir = std::env::temp_dir().join(format!("lightrs-mcp-big-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-mcp-big-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("big-line.sh");
@@ -593,7 +593,7 @@ printf '\n'
     #[cfg(unix)]
     #[tokio::test]
     async fn drop_kills_process_group() {
-        let dir = std::env::temp_dir().join(format!("lightrs-mcp-pgid-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-mcp-pgid-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let pidfile = dir.join("grandchild.pid");

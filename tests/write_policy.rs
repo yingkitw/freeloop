@@ -7,11 +7,11 @@ mod support;
 
 use std::sync::Arc;
 
-use lightrs::agent::Agent;
-use lightrs::policy::{PolicyAction, PolicyRule};
-use lightrs::provider::LlmClient;
-use lightrs::tools::ShellPolicy;
-use lightrs::tui::AgentEvent;
+use freeloop::agent::Agent;
+use freeloop::policy::{PolicyAction, PolicyRule};
+use freeloop::provider::LlmClient;
+use freeloop::tools::ShellPolicy;
+use freeloop::tui::AgentEvent;
 use support::{serve_bodies, sse_calls, sse_text};
 use tokio::sync::{mpsc, watch};
 
@@ -27,7 +27,7 @@ fn write_args(path: &str, content: &str) -> String {
 }
 
 fn tmp(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("lightrs-policy-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeloop-policy-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -143,7 +143,7 @@ async fn unmatched_write_still_prompts_interactively() {
             AgentEvent::WriteApproval(req) => {
                 assert_eq!(req.previews.len(), 1);
                 assert_eq!(req.previews[0].label, "write_file README.md");
-                let _ = req.reply.send(lightrs::tui::WriteVerdict::Once);
+                let _ = req.reply.send(freeloop::tui::WriteVerdict::Once);
             }
             other => panic!("expected WriteApproval, got {}", event_name(&other)),
         }

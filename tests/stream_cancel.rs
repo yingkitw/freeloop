@@ -8,8 +8,8 @@ mod support;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use lightrs::chat::ChatRequest;
-use lightrs::provider::{LlmClient, ModelClient, StreamApply, is_interrupted};
+use freeloop::chat::ChatRequest;
+use freeloop::provider::{LlmClient, ModelClient, StreamApply, is_interrupted};
 use support::{serve_bodies_then_hang, serve_raw, sse_text};
 use tokio::sync::watch;
 

@@ -1,4 +1,4 @@
-//! End-to-end CLI tests: spawn the built `lightrs` binary against an isolated
+//! End-to-end CLI tests: spawn the built `freeloop` binary against an isolated
 //! `HOME` (config/session writes stay in temp) and the shared mock server for
 //! `exec` model traffic.
 
@@ -9,21 +9,21 @@ use std::process::{Command, Output};
 
 use support::{serve_bodies, sse_chunk, sse_text};
 
-fn lightrs() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_lightrs"))
+fn freeloop() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_freeloop"))
 }
 
 fn tmp(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("lightrs-cli-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeloop-cli-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-/// Run `lightrs` with HOME pointed at `home` so nothing touches the real
+/// Run `freeloop` with HOME pointed at `home` so nothing touches the real
 /// `~/.config`. API-key env vars are cleared so defaults can't leak in.
 fn run_isolated(home: &PathBuf, args: &[&str]) -> Output {
-    lightrs()
+    freeloop()
         .args(args)
         .env("HOME", home)
         .env_remove("ZAI_API_KEY")
@@ -32,7 +32,7 @@ fn run_isolated(home: &PathBuf, args: &[&str]) -> Output {
         .env_remove("MINIMAX_API_KEY")
         .env_remove("XDG_DATA_HOME")
         .output()
-        .expect("spawn lightrs")
+        .expect("spawn freeloop")
 }
 
 fn stdout(o: &Output) -> String {
@@ -60,7 +60,7 @@ fn version_prints() {
     let home = tmp("ver");
     let out = run_isolated(&home, &["--version"]);
     assert!(out.status.success());
-    assert!(stdout(&out).contains("lightrs"));
+    assert!(stdout(&out).contains("freeloop"));
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -81,7 +81,7 @@ fn doctor_check_reports_without_key_error_first() {
     assert!(!out.status.success());
     // Model is validated before the API key is resolved.
     assert!(stderr(&out).contains("model"), "stderr: {}", stderr(&out));
-    let log_path = home.join(".config/lightrs/errors.log");
+    let log_path = home.join(".config/freeloop/errors.log");
     let log = std::fs::read_to_string(&log_path).expect("top-level error is persisted");
     assert!(log.contains("\"component\":\"cli\""), "log: {log}");
 
@@ -95,7 +95,7 @@ fn doctor_check_reports_without_key_error_first() {
     );
     assert!(out.status.success(), "stderr: {}", stderr(&out));
     let text = stdout(&out);
-    assert!(text.contains("lightrs doctor"), "out: {text}");
+    assert!(text.contains("freeloop doctor"), "out: {text}");
     assert!(text.contains("Kimi"), "out: {text}");
     assert!(text.contains(&log_path.display().to_string()));
     let _ = std::fs::remove_dir_all(&home);
@@ -106,8 +106,8 @@ fn migrate_dry_run_scans_without_writing() {
     let home = tmp("migrate");
     let out = run_isolated(&home, &["migrate", "--dry-run"]);
     assert!(out.status.success(), "stderr: {}", stderr(&out));
-    // Dry run prints the scan table and must not create a lightrs config.
-    assert!(!home.join(".config/lightrs/config.toml").exists());
+    // Dry run prints the scan table and must not create a freeloop config.
+    assert!(!home.join(".config/freeloop/config.toml").exists());
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -133,7 +133,7 @@ fn migrate_imports_claude_code_profile() {
         "out: {}",
         stdout(&out)
     );
-    let cfg = std::fs::read_to_string(home.join(".config/lightrs/config.toml")).unwrap();
+    let cfg = std::fs::read_to_string(home.join(".config/freeloop/config.toml")).unwrap();
     assert!(cfg.contains("provider = \"glm\""), "cfg: {cfg}");
     assert!(cfg.contains("model = \"glm-4.6\""), "cfg: {cfg}");
     assert!(cfg.contains("api/paas/v4"), "cfg: {cfg}");
@@ -165,7 +165,7 @@ fn migrate_imports_codex_profile() {
         "out: {}",
         stdout(&out)
     );
-    let cfg = std::fs::read_to_string(home.join(".config/lightrs/config.toml")).unwrap();
+    let cfg = std::fs::read_to_string(home.join(".config/freeloop/config.toml")).unwrap();
     assert!(cfg.contains("provider = \"glm\""), "cfg: {cfg}");
     assert!(cfg.contains("model = \"glm-4.6\""), "cfg: {cfg}");
     assert!(cfg.contains("api/paas/v4"), "cfg: {cfg}");
@@ -194,7 +194,7 @@ fn migrate_carries_opencode_auth_json_keys() {
     let out = run_isolated(&home, &["migrate"]);
 
     assert!(out.status.success(), "stderr: {}", stderr(&out));
-    let cfg = std::fs::read_to_string(home.join(".config/lightrs/config.toml")).unwrap();
+    let cfg = std::fs::read_to_string(home.join(".config/freeloop/config.toml")).unwrap();
     assert!(cfg.contains("provider = \"glm\""), "cfg: {cfg}");
     assert!(cfg.contains("model = \"glm-4.6\""), "cfg: {cfg}");
     assert!(cfg.contains("api/paas/v4"), "cfg: {cfg}");
@@ -254,7 +254,7 @@ fn doctor_bootstraps_config_from_claude_settings() {
     let home = tmp("bootstrap");
     write_fake_claude_settings(&home);
 
-    // No lightrs config yet: AppConfig::load auto-migrates from the best
+    // No freeloop config yet: AppConfig::load auto-migrates from the best
     // detected tool, then doctor runs against the imported GLM profile.
     let out = run_isolated(&home, &["doctor", "--check"]);
 
@@ -265,7 +265,7 @@ fn doctor_bootstraps_config_from_claude_settings() {
         stderr(&out)
     );
     assert!(stdout(&out).contains("Glm"), "out: {}", stdout(&out));
-    assert!(home.join(".config/lightrs/config.toml").exists());
+    assert!(home.join(".config/freeloop/config.toml").exists());
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -390,7 +390,7 @@ fn import_opencode_copies_assets_into_isolated_config() {
     assert!(out.status.success(), "stderr: {}", stderr(&out));
     assert!(stdout(&out).contains("Imported"), "out: {}", stdout(&out));
 
-    let mcp = home.join(".config/lightrs/mcp.json");
+    let mcp = home.join(".config/freeloop/mcp.json");
     assert!(mcp.is_file(), "expected mcp.json under isolated config dir");
     let v: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&mcp).unwrap()).unwrap();

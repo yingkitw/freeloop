@@ -6,13 +6,13 @@ mod support;
 
 use std::sync::Arc;
 
-use lightrs::agent::Agent;
-use lightrs::provider::LlmClient;
-use lightrs::tools::ShellPolicy;
+use freeloop::agent::Agent;
+use freeloop::provider::LlmClient;
+use freeloop::tools::ShellPolicy;
 use support::{serve_bodies, sse_calls, sse_text};
 
 fn temp_workdir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("lightrs-ctx-test-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("freeloop-ctx-test-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

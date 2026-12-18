@@ -1,6 +1,6 @@
 mod approval;
 mod codebox;
-mod context;
+pub(crate) mod context;
 mod helpers;
 mod prompt;
 mod turn;

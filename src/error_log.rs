@@ -1,4 +1,4 @@
-//! Bounded, secret-redacted runtime error log at `~/.config/lightrs/errors.log`.
+//! Bounded, secret-redacted runtime error log at `~/.config/freeloop/errors.log`.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,25 @@ const MAX_MESSAGE_CHARS: usize = 2048;
 static LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 pub fn path() -> PathBuf {
-    crate::paths::lightrs_config_dir().join("errors.log")
+    #[cfg(test)]
+    if let Some(p) = test_path() {
+        return p;
+    }
+    crate::paths::freeloop_config_dir().join("errors.log")
+}
+
+/// Same test-isolation rule as `session::test_sessions_dir`: turn/tool error
+/// paths call `log_error` during lib tests (turn-failure assertions), which
+/// would otherwise append to the developer's real `errors.log`.
+#[cfg(test)]
+fn test_path() -> Option<PathBuf> {
+    static TEST_PATH: OnceLock<PathBuf> = OnceLock::new();
+    Some(TEST_PATH.get_or_init(|| {
+        let d = std::env::temp_dir()
+            .join(format!("freeloop-lib-test-errors-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        d.join("errors.log")
+    }).clone())
 }
 
 /// Best-effort logging: diagnostics must never make the agent fail.
@@ -72,9 +90,21 @@ fn append_at(path: &Path, component: &str, message: &str) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn lib_tests_route_error_log_to_temp_not_real_home() {
+        // Same isolation rule as session saves: turn/tool error paths call
+        // `log_error` during lib tests — must not touch the real config dir.
+        let p = path();
+        assert!(
+            p.starts_with(std::env::temp_dir()),
+            "lib-test error log leaked outside temp: {p:?}"
+        );
+        assert!(p.ends_with("errors.log"));
+    }
+
     fn temp_log(label: &str) -> (PathBuf, PathBuf) {
         let dir = std::env::temp_dir().join(format!(
-            "lightrs-error-log-{label}-{}-{}",
+            "freeloop-error-log-{label}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

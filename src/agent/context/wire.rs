@@ -115,6 +115,37 @@ pub(crate) fn strip_legacy_user_expansions(text: &str) -> String {
     trimmed
 }
 
+/// Wire-only system-prompt label marker. A double newline keeps the label a
+/// separate paragraph (never glued onto the last prompt line).
+pub(crate) const MODEL_LABEL_MARKER: &str = "\n\nmodel: ";
+
+/// Stamp the *effective* model name into the wire copy's system prompt.
+/// pi v1.9.1 parity: naming the model it is sent to keeps some models
+/// (Qwen-family) from skipping reasoning — and freeloop's weak→primary
+/// escalation plus `/model`/fallback switches change the effective model
+/// mid-session, so the label is (re-)stamped per request. Stored
+/// `api_history` keeps the model-free prompt (session files stay stable).
+pub(crate) fn stamp_model_label(messages: &mut [ApiMessage], model: &str) {
+    if model.is_empty() {
+        return;
+    }
+    let Some(sys) = messages.first_mut() else {
+        return;
+    };
+    if sys.role != ApiRole::System {
+        return;
+    }
+    let Some(serde_json::Value::String(text)) = sys.content.as_mut() else {
+        return;
+    };
+    // Replace a previous stamp if present (escalation / fallback / switch).
+    let base = match text.find(MODEL_LABEL_MARKER) {
+        Some(idx) => text[..idx].to_string(),
+        None => text.clone(),
+    };
+    *text = format!("{base}{MODEL_LABEL_MARKER}{model}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,5 +237,34 @@ mod tests {
         ];
         let wire = messages_for_api(&history, None);
         assert_eq!(wire.len(), history.len());
+    }
+
+    #[test]
+    fn model_label_stamped_into_system_prompt() {
+        let mut wire = vec![ApiMessage::system("freeloop agent."), ApiMessage::user("hi")];
+        stamp_model_label(&mut wire, "glm-4.6");
+        assert_eq!(wire[0].text_content().unwrap(), "freeloop agent.\n\nmodel: glm-4.6");
+        // User message untouched.
+        assert_eq!(wire[1].text_content().unwrap(), "hi");
+    }
+
+    #[test]
+    fn model_label_restamps_on_switch() {
+        // Escalation / fallback / /model switch replaces a previous stamp
+        // instead of stacking labels.
+        let mut wire = vec![ApiMessage::system("sys")];
+        stamp_model_label(&mut wire, "weak-a");
+        stamp_model_label(&mut wire, "primary-b");
+        assert_eq!(wire[0].text_content().unwrap(), "sys\n\nmodel: primary-b");
+    }
+
+    #[test]
+    fn model_label_skips_empty_model_and_non_string_content() {
+        let mut wire = vec![ApiMessage::system("sys")];
+        stamp_model_label(&mut wire, "");
+        assert_eq!(wire[0].text_content().unwrap(), "sys", "empty model = no stamp");
+        wire[0].content = Some(serde_json::json!([{"type": "text", "text": "parts"}]));
+        stamp_model_label(&mut wire, "m");
+        assert!(wire[0].text_content().is_none() || !wire[0].text_content().unwrap().contains("model: "));
     }
 }

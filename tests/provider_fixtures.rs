@@ -8,8 +8,8 @@
 
 use std::path::Path;
 
-use lightrs::chat::{ApiErrorBody, ChatResponse};
-use lightrs::provider::{StreamAccumulator, replay_sse_body};
+use freeloop::chat::{ApiErrorBody, ChatResponse};
+use freeloop::provider::{StreamAccumulator, replay_sse_body};
 
 fn fixture(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
@@ -105,7 +105,7 @@ async fn list_models_parses_sorted_ids() {
     let (base, _reqs) = support::serve_bodies(vec![
         r#"{"data":[{"id":"glm-5.3"},{"id":"glm-4.6"},{"id":"glm-4.5-air"}]}"#.into(),
     ]);
-    let client = lightrs::provider::LlmClient::new(base, "k".into(), "m".into());
+    let client = freeloop::provider::LlmClient::new(base, "k".into(), "m".into());
     let ids = client.list_models().await.unwrap();
     assert_eq!(ids, vec!["glm-4.5-air", "glm-4.6", "glm-5.3"]);
 }

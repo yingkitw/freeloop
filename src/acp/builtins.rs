@@ -57,7 +57,7 @@ pub const BUILTINS: &[Builtin] = &[
     builtin("skills", "list installed skills ($id to invoke)"),
     builtin("status", "session + context summary"),
     builtin("todo", "dump the session todo list"),
-    builtin("undo", "restore files edited on the last turn from .lightrs/backups"),
+    builtin("undo", "restore files edited on the last turn from .freeloop/backups"),
 ];
 
 /// `/name …` prompt → the carried built-in (if any) plus its raw args.
@@ -191,7 +191,7 @@ async fn skills_text(ctx: &Ctx<'_>) -> Result<String> {
     let skills = ctx.agent.lock().await.skill_catalog().skills.clone();
     if skills.is_empty() {
         return Ok(
-            "No skills found. Paths: ~/.config/lightrs/skills, ~/.cursor/skills, ~/.claude/skills, ~/.agents/skills, ~/.pi/agent/skills, ~/.codex/skills — or `lightrs import opencode`."
+            "No skills found. Paths: ~/.config/freeloop/skills, ~/.cursor/skills, ~/.claude/skills, ~/.agents/skills, ~/.pi/agent/skills, ~/.codex/skills — or `freeloop import opencode`."
                 .to_string(),
         );
     }
@@ -318,7 +318,7 @@ mod tests {
         tag: &str,
     ) -> (std::path::PathBuf, Arc<Mutex<AppConfig>>, Arc<Mutex<Agent>>) {
         let dir = std::env::temp_dir()
-            .join(format!("lightrs-builtins-{tag}-{}", std::process::id()));
+            .join(format!("freeloop-builtins-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let cfg = Arc::new(Mutex::new(test_config()));

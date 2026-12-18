@@ -6,14 +6,14 @@ mod support;
 
 use std::sync::Arc;
 
-use lightrs::agent::Agent;
-use lightrs::provider::LlmClient;
-use lightrs::tools::ShellPolicy;
+use freeloop::agent::Agent;
+use freeloop::provider::LlmClient;
+use freeloop::tools::ShellPolicy;
 use support::{serve_bodies, sse_calls, sse_text};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn weak_model_escalates_on_write_tool() {
-    let workdir = std::env::temp_dir().join(format!("lightrs-weak-test-{}", std::process::id()));
+    let workdir = std::env::temp_dir().join(format!("freeloop-weak-test-{}", std::process::id()));
     std::fs::create_dir_all(&workdir).unwrap();
     std::fs::write(workdir.join("a.txt"), "hi").unwrap();
 
@@ -50,4 +50,16 @@ async fn weak_model_escalates_on_write_tool() {
         .collect();
     // read_file step stays weak; the write_file step escalates to primary.
     assert_eq!(models, ["weak", "weak", "m"]);
+
+    // The system prompt names the effective model per request (pi v1.9.1
+    // lesson: unnamed models skip reasoning) — weak label while weak,
+    // primary after escalation.
+    for (body, expected) in reqs.iter().zip(["weak", "weak", "m"]) {
+        let v = serde_json::from_str::<serde_json::Value>(body).unwrap();
+        let sys = v["messages"][0]["content"].as_str().unwrap();
+        assert!(
+            sys.ends_with(&format!("model: {expected}")),
+            "system prompt should name {expected}"
+        );
+    }
 }

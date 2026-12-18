@@ -9,8 +9,8 @@ use crate::config::AppConfig;
 use crate::tools::ShellPolicy;
 
 /// Streaming-JSONL turn state. `exec --jsonl` carries the useful part of the
-/// Codex `exec --json` interface into lightrs: stable item ids, item lifecycle
-/// events, and end-of-turn usage — while leaving the lightrs tool model intact.
+/// Codex `exec --json` interface into freeloop: stable item ids, item lifecycle
+/// events, and end-of-turn usage — while leaving the freeloop tool model intact.
 /// `item.updated` carries only the new delta; `item.completed` carries the
 /// full item text, so long generations do not re-send quadratic snapshots.
 const JSONL_ARGS_MAX_CHARS: usize = 4_096;
@@ -167,7 +167,7 @@ pub async fn run_prompt(
         })
         .transpose()?;
     if cfg.untrusted_project {
-        eprintln!("note: .lightrs/config.toml skipped — dir untrusted (use --trust or /trust)");
+        eprintln!("note: .freeloop/config.toml skipped — dir untrusted (use --trust or /trust)");
     }
     if let Some(cmd) = &cfg.test_command {
         agent.set_heal(Some(crate::agent::HealSetting {

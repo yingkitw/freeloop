@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn finds_rust_glob() {
-        let dir = std::env::temp_dir().join(format!("lightrs-glob-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-glob-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("src")).unwrap();
         fs::write(dir.join("src/lib.rs"), "").unwrap();

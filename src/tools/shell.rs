@@ -29,7 +29,7 @@ pub fn run_command(
     }
     if !bypass_allowlist && !policy.is_allowed(&args.command) {
         bail!(
-            "command blocked by shell allowlist (configure [shell].allowlist in ~/.config/lightrs/config.toml): {}",
+            "command blocked by shell allowlist (configure [shell].allowlist in ~/.config/freeloop/config.toml): {}",
             args.command.trim()
         );
     }
@@ -126,9 +126,9 @@ pub fn run_command(
 /// Fmt/heal hooks deliberately use `run_command` (no persistence): a `cd` in a
 /// hook must not move the model's session.
 ///
-/// Capture goes through a file under `.lightrs/` — not an stdout marker: the
+/// Capture goes through a file under `.freeloop/` — not an stdout marker: the
 /// 64 KiB stream cap keeps the *first* bytes, so a trailing marker would be
-/// silently dropped on big output. `.lightrs/` is writable under both sandbox
+/// silently dropped on big output. `.freeloop/` is writable under both sandbox
 /// backends (workdir root).
 pub fn run_command_session(
     workdir: &Path,
@@ -144,14 +144,14 @@ pub fn run_command_session(
     }
     if !bypass_allowlist && !policy.is_allowed(&args.command) {
         bail!(
-            "command blocked by shell allowlist (configure [shell].allowlist in ~/.config/lightrs/config.toml): {}",
+            "command blocked by shell allowlist (configure [shell].allowlist in ~/.config/freeloop/config.toml): {}",
             args.command.trim()
         );
     }
     let cell = policy.session_cwd();
     let saved = cell.lock().unwrap().clone();
     let capture = workdir.join(format!(
-        ".lightrs/.run-cwd-{}-{}",
+        ".freeloop/.run-cwd-{}-{}",
         std::process::id(),
         CWD_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
@@ -392,7 +392,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn timeout_kills_process_group_and_reaps() {
-        let dir = std::env::temp_dir().join(format!("lightrs-shell-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-shell-{}", std::process::id()));
         let marker = dir.join("marker");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -415,7 +415,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn sandbox_denied_write_hints_at_confinement() {
-        let dir = std::env::temp_dir().join(format!("lightrs-hint-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-hint-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut policy = ShellPolicy::default();
@@ -446,7 +446,7 @@ mod tests {
     /// that directory — the model expects shell state to persist.
     #[test]
     fn session_cwd_persists_across_calls() {
-        let dir = std::env::temp_dir().join(format!("lightrs-cwd-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-cwd-{}", std::process::id()));
         let sub = dir.join("sub");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&sub).unwrap();
@@ -470,7 +470,7 @@ mod tests {
     /// `cfg.shell_policy` sees the same session state.
     #[test]
     fn session_cwd_shared_across_clones() {
-        let dir = std::env::temp_dir().join(format!("lightrs-cwd2-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-cwd2-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let policy = ShellPolicy::default();
@@ -491,7 +491,7 @@ mod tests {
     /// A failing `cd` must not corrupt the session — next call still works.
     #[test]
     fn session_cwd_survives_failed_cd() {
-        let dir = std::env::temp_dir().join(format!("lightrs-cwd3-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-cwd3-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let policy = ShellPolicy::default();

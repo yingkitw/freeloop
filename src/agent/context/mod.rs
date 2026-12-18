@@ -1,4 +1,4 @@
-//! Context management — what lightrs stores vs. what it sends. See
+//! Context management — what freeloop stores vs. what it sends. See
 //! `docs/context.md` for the full budget spec.
 //!
 //! Two layers, deliberately separate:
@@ -10,7 +10,7 @@
 
 mod compact;
 pub(crate) mod tokens;
-mod wire;
+pub(crate) mod wire;
 
 pub(crate) use compact::*;
 pub(crate) use tokens::*;
@@ -413,5 +413,72 @@ mod tests {
             a.api_history[before + 1].tool_call_id.as_deref(),
             Some("c2")
         );
+    }
+
+    /// Claude Code 2.1.352 bug class (GB transcripts): every compaction
+    /// re-saved a full tool-call list, so long sessions grew without bound.
+    /// freeloop's compaction must stay **in-place**: it may only stub and
+    /// drop — never append — and repeated rounds over a long session must
+    /// keep both the message count and the raw estimate bounded.
+    #[test]
+    fn repeated_auto_compact_never_grows_history() {
+        use crate::chat::{ApiRole, FunctionCall, ToolCall};
+        use crate::agent::context::tokens::estimate_context_tokens;
+        let mut a = agent();
+        assert_eq!(a.api_history[0].role, ApiRole::System);
+        for i in 0..40 {
+            // One tool round: oversized call args (past the 512 B stub limit)
+            // and an oversized tool result (past the 6 KiB tool cap).
+            a.api_history.push(ApiMessage::user(format!("turn {i}")));
+            a.api_history.push(ApiMessage {
+                role: ApiRole::Assistant,
+                content: None,
+                tool_calls: Some(vec![ToolCall {
+                    id: format!("c{i}"),
+                    call_type: "function".into(),
+                    function: FunctionCall {
+                        name: "write_file".into(),
+                        arguments: "x".repeat(20_000),
+                    },
+                }]),
+                tool_call_id: None,
+                name: None,
+                reasoning_content: None,
+            });
+            a.api_history.push(ApiMessage::tool_result(
+                format!("t{i}"),
+                "read_file",
+                "y".repeat(12_000),
+            ));
+            let before_len = a.api_history.len();
+            a.auto_compact_context();
+            // Compaction is in-place: stub or drop, never append.
+            assert!(
+                a.api_history.len() <= before_len,
+                "round {i}: compaction grew history {} → {}",
+                before_len,
+                a.api_history.len()
+            );
+            // Estimate stays at the hard cap plus at most one fresh turn.
+            let est = estimate_context_tokens(&a.api_history);
+            assert!(
+                est <= super::HISTORY_HARD_CAP_TOKENS + 4_000,
+                "round {i}: estimate {est} escaped the hard cap"
+            );
+            // The system prompt survives every round, still model-free
+            // (the per-request model label lives in the wire copy only).
+            assert_eq!(a.api_history[0].role, ApiRole::System);
+            assert!(!a.api_history[0].text_content().unwrap().contains("model: "));
+        }
+        // Old stubs are idempotent — old tool bodies are exactly the stub,
+        // not stubs stacked on stubs.
+        for m in a.api_history.iter().filter(|m| m.role == ApiRole::Tool) {
+            let body = m.text_content().unwrap();
+            assert!(
+                body == "y".repeat(12_000) || body == super::compact::COMPACTED_TOOL,
+                "unexpected tool body: {:?}",
+                &body[..body.len().min(60)]
+            );
+        }
     }
 }

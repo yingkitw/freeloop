@@ -12,7 +12,7 @@ pub(crate) fn system_prompt(
     mcp_names: &[String],
 ) -> String {
     let mut text = format!(
-        "lightrs agent. Workdir: {}. Use tools for filesystem facts; grep/glob to find paths; patch_file or multi_edit for edits; calculate for arithmetic; concise replies. run_command cwd persists across calls (`cd` is remembered); use background_task for servers, watchers, and other long-running commands.",
+        "freeloop agent. Workdir: {}. Use tools for filesystem facts; grep/glob to find paths; patch_file or multi_edit for edits; calculate for arithmetic; concise replies. run_command cwd persists across calls (`cd` is remembered); use background_task for servers, watchers, and other long-running commands.",
         workdir.display()
     );
     if shell.is_restrictive() {
@@ -55,7 +55,7 @@ mod tests {
 
     #[test]
     fn includes_agents_md() {
-        let dir = std::env::temp_dir().join(format!("lightrs-prompt-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-prompt-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("AGENTS.md"), "always run clippy").unwrap();

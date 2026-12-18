@@ -1,4 +1,4 @@
-# Copy to ~/.config/lightrs/config.toml
+# Copy to ~/.config/freeloop/config.toml
 
 provider = "kimi"           # glm | kimi | minimax
 model = ""                  # empty = provider default
@@ -90,13 +90,14 @@ workdir = "."               # agent file/shell scope
 # extensions = ["rs"]
 
 # ──────────────────────────────────────────────────────────────
-# Per-project overlay: <workdir>/.lightrs/config.toml — applies ONLY to
+# Per-project overlay: <workdir>/.freeloop/config.toml — applies ONLY to
 # workdirs listed under [trust].dirs below (or after in-TUI `/trust`, or a
 # one-off `--trust`). Untrusted projects are skipped with a startup notice.
 # Same schema; only model, fallback_model, weak_model, thinking, [shell],
 # [policy], [mcp.*], and [lsp.*] are applied (policy rules append AFTER the
-# global ones — first match wins, so a global deny always stands) (a project [shell] replaces the global one
-# entirely; mcp/lsp entries merge — same-name project wins).
+# global ones — first match wins, so a global deny always stands; a project
+# [shell] replaces the global one entirely; mcp/lsp entries merge —
+# same-name project wins).
 # provider / base_url / keys / workdir are ignored in the project file.
 # Precedence: CLI flags > project overlay > this global file.
 

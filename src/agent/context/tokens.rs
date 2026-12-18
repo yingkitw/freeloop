@@ -34,6 +34,18 @@ impl TokenStats {
         self.last_prompt + self.last_completion
     }
 
+    /// Fold a sub-agent's spent usage into the session + current-turn totals
+    /// (pi `appendUsage` parity — child usage must surface in the parent's
+    /// turn line and `/status`). The parent's own `last_*` last-step values
+    /// and `turn_calls` step counter are deliberately untouched: they track
+    /// the parent's model steps, not the child's.
+    pub fn merge_subagent(&mut self, sub: &TokenStats) {
+        self.session_prompt += sub.session_prompt;
+        self.session_completion += sub.session_completion;
+        self.turn_prompt += sub.turn_prompt;
+        self.turn_completion += sub.turn_completion;
+    }
+
     /// Reset per-turn accumulators; called at the start of each user turn.
     pub fn begin_turn(&mut self) {
         self.turn_prompt = 0;
@@ -393,5 +405,37 @@ mod tests {
         assert_eq!(stats.turn_calls, 0);
         assert_eq!(stats.session_prompt, 300); // session survives reset
         assert!(turn_usage_line(&stats).is_none());
+    }
+
+    #[test]
+    fn merge_subagent_folds_turn_and_session_not_last_or_calls() {
+        let mut parent = TokenStats {
+            last_prompt: 10,
+            last_completion: 5,
+            session_prompt: 10,
+            session_completion: 5,
+            turn_prompt: 10,
+            turn_completion: 5,
+            turn_calls: 2,
+        };
+        let child = TokenStats {
+            last_prompt: 100,
+            last_completion: 20,
+            session_prompt: 100,
+            session_completion: 20,
+            turn_prompt: 100,
+            turn_completion: 20,
+            turn_calls: 3,
+        };
+        parent.merge_subagent(&child);
+        assert_eq!(parent.turn_prompt, 110, "child usage joins the parent's turn line");
+        assert_eq!(parent.turn_completion, 25);
+        assert_eq!(parent.session_prompt, 110);
+        assert_eq!(parent.session_completion, 25);
+        // Parent's own step counters untouched — child steps are not the
+        // parent's `turn · N call(s)` count.
+        assert_eq!(parent.turn_calls, 2);
+        assert_eq!(parent.last_prompt, 10);
+        assert_eq!(parent.last_completion, 5);
     }
 }

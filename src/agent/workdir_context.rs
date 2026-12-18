@@ -13,17 +13,17 @@ const CANDIDATE_NAMES: &[&str] = &[
     ".cursorrules",
     ".windsurfrules",
     ".github/copilot-instructions.md",
-    ".lightrs/AGENTS.md",
+    ".freeloop/AGENTS.md",
 ];
 
 /// Cursor / Windsurf rule directories — every `*.md`/`*.mdc` inside, sorted by
 /// name so injection order is stable.
 const CANDIDATE_RULE_DIRS: &[&str] = &[".cursor/rules", ".windsurf/rules"];
 
-/// User-global memory — Claude Code's `~/.claude/CLAUDE.md` plus lightrs' own
-/// `~/.config/lightrs/AGENTS.md`. Appended after project sections so project
+/// User-global memory — Claude Code's `~/.claude/CLAUDE.md` plus freeloop' own
+/// `~/.config/freeloop/AGENTS.md`. Appended after project sections so project
 /// files win the shared `MAX_CHARS` budget.
-const GLOBAL_NAMES: &[&str] = &[".claude/CLAUDE.md", ".config/lightrs/AGENTS.md"];
+const GLOBAL_NAMES: &[&str] = &[".claude/CLAUDE.md", ".config/freeloop/AGENTS.md"];
 
 /// Load project-local agent hints from the workdir (Aider/Codex/Claude/Gemini-style).
 pub fn load_workdir_context(workdir: &Path) -> String {
@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn loads_agents_md() {
-        let dir = std::env::temp_dir().join(format!("lightrs-wd-ctx-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-wd-ctx-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("AGENTS.md"), "use cargo test").unwrap();
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn loads_claude_and_gemini_md() {
-        let dir = std::env::temp_dir().join(format!("lightrs-wd-ctx2-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-wd-ctx2-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("CLAUDE.md"), "claude rule").unwrap();
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn loads_legacy_dotfiles_and_copilot_instructions() {
-        let dir = std::env::temp_dir().join(format!("lightrs-wd-ctx3-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-wd-ctx3-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join(".github")).unwrap();
         fs::write(dir.join(".cursorrules"), "cursor dotfile").unwrap();
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn loads_rule_dirs_sorted_and_strips_mdc_frontmatter() {
-        let dir = std::env::temp_dir().join(format!("lightrs-wd-ctx4-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-wd-ctx4-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join(".cursor/rules")).unwrap();
         fs::create_dir_all(dir.join(".windsurf/rules")).unwrap();
@@ -175,43 +175,43 @@ mod tests {
     }
     #[test]
     fn loads_user_global_memory_after_project() {
-        let dir = std::env::temp_dir().join(format!("lightrs-wd-ctx5-{}", std::process::id()));
-        let home = std::env::temp_dir().join(format!("lightrs-wd-home-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-wd-ctx5-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("freeloop-wd-home-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&home);
         fs::create_dir_all(&dir).unwrap();
         fs::create_dir_all(home.join(".claude")).unwrap();
-        fs::create_dir_all(home.join(".config/lightrs")).unwrap();
+        fs::create_dir_all(home.join(".config/freeloop")).unwrap();
         fs::write(dir.join("CLAUDE.md"), "project rules").unwrap();
         fs::write(home.join(".claude/CLAUDE.md"), "user global rules").unwrap();
-        fs::write(home.join(".config/lightrs/AGENTS.md"), "lightrs global").unwrap();
+        fs::write(home.join(".config/freeloop/AGENTS.md"), "freeloop global").unwrap();
 
         let ctx = load_workdir_context_for(&dir, &home);
         let proj = ctx.find("project rules").unwrap();
         let user = ctx.find("user global rules").unwrap();
-        let light = ctx.find("lightrs global").unwrap();
+        let light = ctx.find("freeloop global").unwrap();
         assert!(proj < user && user < light, "project first, globals in order: {ctx}");
         assert!(ctx.contains("--- ~/.claude/CLAUDE.md ---"), "ctx: {ctx}");
-        assert!(ctx.contains("--- ~/.config/lightrs/AGENTS.md ---"), "ctx: {ctx}");
+        assert!(ctx.contains("--- ~/.config/freeloop/AGENTS.md ---"), "ctx: {ctx}");
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&home);
     }
 
     #[test]
     fn loads_project_and_global_memory_stores() {
-        let dir = std::env::temp_dir().join(format!("lightrs-wd-mem-{}", std::process::id()));
-        let home = std::env::temp_dir().join(format!("lightrs-wd-mem-home-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-wd-mem-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("freeloop-wd-mem-home-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&home);
-        fs::create_dir_all(dir.join(".lightrs")).unwrap();
-        fs::create_dir_all(home.join(".config/lightrs")).unwrap();
+        fs::create_dir_all(dir.join(".freeloop")).unwrap();
+        fs::create_dir_all(home.join(".config/freeloop")).unwrap();
         fs::write(
-            dir.join(".lightrs/memory.json"),
+            dir.join(".freeloop/memory.json"),
             r#"[{"id":"m1","content":"project remembers tests","tags":[],"created_unix_ms":1}]"#,
         )
         .unwrap();
         fs::write(
-            home.join(".config/lightrs/memory.json"),
+            home.join(".config/freeloop/memory.json"),
             r#"[{"id":"m2","content":"user prefers concise answers","tags":[],"created_unix_ms":1}]"#,
         )
         .unwrap();

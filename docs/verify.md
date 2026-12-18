@@ -1,6 +1,6 @@
 # Formal verification
 
-lightrs uses **two complementary formal methods** on security- and UX-critical code:
+freeloop uses **two complementary formal methods** on security- and UX-critical code:
 
 | Layer | Tool | What it proves |
 |-------|------|----------------|
@@ -29,5 +29,6 @@ cargo test verify::
 7. **`filter_tools` / `format_tool_list`** — filtered MCP tools stay a subset of the input; allow/deny lists hold; non-empty catalog listing is byte-bounded and includes the schema hint (formal proof).
 8. **write-policy composition** — concatenating global rules before project rules means a project overlay can never weaken a global verdict: for every path, `eval(global ++ project, p) == eval(global, p)` whenever the global list alone produces a verdict (formal proof over exhaustive rule-list/path domain, `proof_policy_project_never_weakens_global_deny`).
 9. **write-policy determinism** — `eval_write_policy` is a pure function of (rules, path): repeated evaluation always agrees (`proof_policy_eval_is_deterministic`).
+10. **`stamp_model_label`** — the wire model label is an *idempotent projection*: `stamp(stamp(x, m1), m2) == stamp(x, m2)` for non-empty `m2` — restamping replaces rather than stacks, so repeated per-request stamps across weak→primary escalation, `/model` switches and fallback retries never grow the system prompt (proptest, `prop_stamp_model_label_is_an_idempotent_projection`); marker-free models append exactly one marker after the untouched base; an empty model is the identity. Proptest rather than a BMC proof: the 9-char marker makes an exhaustive adversarial string domain infeasible at useful lengths.
 
 When adding a new invariant, extend this list, add a `proof::verify` harness where the function is pure, and add a proptest where I/O is required.

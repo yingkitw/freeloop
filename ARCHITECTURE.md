@@ -7,15 +7,16 @@ cli/parse.rs            In-tree argument parser (no `clap`): global-flag pass + 
 config/                 Provider, env/file/CLI load, validate_work_path
 chat.rs                 ApiMessage, UiMessage, ToolCallUi, FileDiffUi
 session/                Per-workdir JSON save/load; `export.rs` Markdown/JSON/CSV export, `undo.rs` file-restore
-paths.rs                ~/.config/lightrs paths (no directories crate)
+paths.rs                ~/.config/freeloop paths (no directories crate)
 provider.rs             `ModelClient` trait + `LlmClient` HTTP impl (SSE→non-stream fallback inside `send`)
+provider/http.rs        reqwest client builder, retry/backoff, response-body bounds
 provider/stream.rs      SSE reassembly for streaming + tool_calls + reasoning deltas
 provider/dialect.rs     `ModelDialect` — per-model response policy (lenient parse + inline `<think>` split)
 agent/                  mod, turn, approval, prompt, helpers, workdir_context — tool loop (max 16)
 agent/context/          context budget: wire (request window), compact (stored history), tokens (est/usage) — see docs/context.md
 skills/                 SKILL.md discovery + rules; `$id` attach + system catalog
 commands.rs             `.claude/commands/*.md` → `/name` project slash commands
-audit.rs                `.lightrs/audit.log` JSONL of shell-command decisions
+audit.rs                `.freeloop/audit.log` JSONL of shell-command decisions
 memory.rs               `/memory` project/global JSON stores + prompt injection
 mentions.rs             @file attach for API user messages (workdir-scoped)
 tools/                  schemas, fs/shell/grep, calc (safe arithmetic), diff (similar), ToolOutcome, todo.rs (task list),
@@ -27,7 +28,7 @@ tools/sandbox.rs        `[sandbox]` — seatbelt/bwrap wrap around every spawned
 opencode/, migrate/    Import + auto-migrate scanners
 acp/                    Optional ACP v1/v2 server (feature `acp`)
 tui/
-  run/ (mod, events, input, observe), app.rs, composer.rs, mentions.rs, slash.rs, info.rs, theme/, clipboard.rs
+  run/ (mod, events, input, observe), app.rs, composer.rs, mentions.rs, slash/, info.rs, theme/, clipboard.rs
   editor.rs             `/editor` — suspend TUI, compose prompt in `$EDITOR`
   highlight/            markdown, syntect, mermaid, `highlight/diff`, `sys.rs`, wrap
   ui/                   chrome (header/input/status), transcript (tools + diff + markdown)
@@ -35,7 +36,7 @@ tui/
 
 ## Module graph
 
-Component view (UML `flowchart` — also renders inside the lightrs transcript's ASCII mermaid layout):
+Component view (UML `flowchart` — also renders inside the freeloop transcript's ASCII mermaid layout):
 
 ```mermaid
 flowchart TD
@@ -108,16 +109,16 @@ sequenceDiagram
 
 ## TUI (Codex-aligned patterns)
 
-Reference: [Codex `codex-rs/tui`](https://github.com/openai/codex/tree/main/codex-rs/tui). lightrs uses **ratatui + crossterm** only.
+Reference: [Codex `codex-rs/tui`](https://github.com/openai/codex/tree/main/codex-rs/tui). freeloop uses **ratatui + crossterm** only.
 
 | Area | Implementation |
 |------|----------------|
 | Transcript | Markdown, syntect, Mermaid, **unified diff** for `write_file` / `patch_file`; **`[sys]`** via `tui/highlight/sys.rs` (not persisted) |
 | Tool calls | One `UiMessage` per call; collapse/expand via **`o`** or **click**; `FileDiffUi` on writes |
-| Theme | Shared palette `tui/theme.rs` (roles, diff +/-, code blocks) |
+| Theme | Shared palette `tui/theme/` (roles, diff +/-, code blocks) |
 | Composer | Multi-line input, **Ctrl+P/N** history (`tui/composer.rs`) |
 | Lifecycle | Busy spinner; **Esc / Ctrl+C** interrupt |
-| Slash | Local only (`tui/slash.rs`): `/help`, `/branch`, `/clear`, `/compact`, `/context`, `/copy`, `/cwd`, `/cd`, `/diff`, `/doctor`, `/editor`, `/export`, `/fork`, `/init`, `/memory`, `/model`, `/plan`, `/quiet`, `/quit`, `/reload`, `/resume`, `/rewind`, `/review`, `/skills`, `/status`, `/theme`, `/todo`, `/trust`, `/undo` |
+| Slash | Local only (`tui/slash/`): `/help`, `/branch`, `/clear`, `/compact`, `/context`, `/copy`, `/cwd`, `/cd`, `/diff`, `/doctor`, `/editor`, `/export`, `/fork`, `/init`, `/memory`, `/model`, `/plan`, `/quiet`, `/quit`, `/reload`, `/resume`, `/rewind`, `/review`, `/skills`, `/status`, `/theme`, `/todo`, `/trust`, `/undo` |
 
 Not in v0.1: Codex bottom-pane modals, side-by-side diff pane. Shell exec uses input-pane **y/n** approval when configured (`[shell].require_approval` or allowlist block); one prompt covers all `run_command` calls in a model step (`approval::resolve_shell_approvals`).
 
@@ -125,7 +126,7 @@ Not in v0.1: Codex bottom-pane modals, side-by-side diff pane. Shell exec uses i
 
 `ratatui`, `crossterm`, `pulldown-cmark` (no default features), `syntect` (optional, `regex-fancy`), `similar`, `reqwest` (rustls + stream), `tokio`. ACP adds optional `agent-client-protocol`. `glob_file_search` uses in-tree `glob_pattern` (no `glob` crate).
 
-Build profiles: default is the editor-compatible binary — TUI + ACP v1/v2 + syntect (~4.9 MB release). `[profile.release]` uses `opt-level = "z"` + `panic = "abort"` + `lto` + `codegen-units = 1` + `strip` — size-for-speed is free here (network-bound agent, no `catch_unwind`, TUI panic hook still runs before abort). `--no-default-features --features syntect` is the TUI-only build (~4.2 MB); `--no-default-features` is the smallest TUI (~3.0 MB, plain code fences). ACP is optional only for custom minimal builds because a default TUI-only install silently breaks lightdesktop.
+Build profiles: default is the editor-compatible binary — TUI + ACP v1/v2 + syntect (~5.3 MB release, 5,288,752 B measured 2026-12-18). `[profile.release]` uses `opt-level = "z"` + `panic = "abort"` + `lto` + `codegen-units = 1` + `strip` — size-for-speed is free here (network-bound agent, no `catch_unwind`, TUI panic hook still runs before abort). `--no-default-features --features syntect` is the TUI-only build (~4.5 MB); `--no-default-features` is the smallest TUI (~3.2 MB, plain code fences). ACP is optional only for custom minimal builds because a default TUI-only install silently breaks lightdesktop.
 
 Tests: `tests/docs_sync.rs` (doc drift — tools, slash lists in SPEC+ARCH, context budget constants vs source, tests/ inventory in AGENTS); `tests/provider_fixtures.rs` + `tests/fixtures/` (chat JSON + SSE, including Kimi/GLM/MiniMax tool streams); `tests/support/` (shared mock that records request bodies) backs `tests/approval_turn.rs` (mutex/approval regression), `tests/context_budget.rs` (wire-window + compaction on real requests), `tests/weak_model.rs` (weak→primary escalation), `tests/tui_busy_spec.rs`, `tests/cli.rs` (spawned-binary e2e — isolated HOME, `exec`/`doctor`/`migrate`/`import` vs the support mock). Formal invariants: `src/verify/` — `formalmethods` bounded proofs + proptest (`cargo test verify::`; see `docs/verify.md`). Run locally: `cargo test`, `cargo test --no-default-features --lib`, `cargo build --release`.
 

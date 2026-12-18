@@ -21,7 +21,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("clear", "reset conversation"),
     ("cwd", "show working directory in transcript"),
     ("cd", "change working directory (/cd <path>)"),
-    ("todo", "show the task list (.lightrs/todos.json)"),
+    ("todo", "show the task list (.freeloop/todos.json)"),
     ("editor", "compose the prompt in $EDITOR"),
     ("quit", "exit (same as q)"),
     ("status", "show model, path, and context"),
@@ -29,7 +29,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("memory", "remember/search/delete project or global memories"),
     ("context", "context breakdown and token usage"),
     ("reload", "re-read config.toml [shell] policy"),
-    ("trust", "trust this workdir's .lightrs/config.toml (persisted)"),
+    ("trust", "trust this workdir's .freeloop/config.toml (persisted)"),
     ("quiet", "toggle per-step token sys lines"),
     ("skills", "list discovered agent skills"),
     ("export", "write UI transcript as markdown/json/csv in workdir"),
@@ -39,7 +39,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("compact", "compact old tool results in API history (no model call)"),
     ("rewind", "drop the last n user turns into a restorable branch (/rewind [n])"),
     ("branch", "list or swap rewind branches back in (/branch [n])"),
-    ("undo", "restore files edited on the last turn from .lightrs/backups"),
+    ("undo", "restore files edited on the last turn from .freeloop/backups"),
     ("plan", "toggle plan mode — read-only tools only (no writes/shell)"),
     ("fork", "checkpoint this session as a named fork (/fork [name])"),
     ("resume", "list sessions or restore one (/resume <n|name>)"),
@@ -186,7 +186,7 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
                     app.config.workdir = dir.clone();
                     app.git_branch = crate::tui::info::git_branch_label(&dir);
                     agent.set_workdir(std::sync::Arc::from(dir.as_path()));
-                    // Pick up the new workdir's .lightrs/config.toml overlay.
+                    // Pick up the new workdir's .freeloop/config.toml overlay.
                     let reload = app.config.reload_shell_from_file().ok();
                     agent.set_shell_policy(app.config.shell_policy.clone());
                     sync_heal(agent, app);
@@ -325,7 +325,7 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
             let n = agent.skill_catalog().skills.len();
             if n == 0 {
                 agent.push_system(
-                    "No skills found. Paths: ~/.config/lightrs/skills, ~/.cursor/skills, ~/.claude/skills, ~/.agents/skills, ~/.pi/agent/skills, ~/.codex/skills — or `lightrs import opencode`.",
+                    "No skills found. Paths: ~/.config/freeloop/skills, ~/.cursor/skills, ~/.claude/skills, ~/.agents/skills, ~/.pi/agent/skills, ~/.codex/skills — or `freeloop import opencode`.",
                 );
             } else {
                 let mut lines: Vec<String> = agent
@@ -647,7 +647,7 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
                 return SlashAction::Handled;
             }
             agent.push_system(format!(
-                "trusted {} — project .lightrs/config.toml applies next launch \
+                "trusted {} — project .freeloop/config.toml applies next launch \
                  (/reload applies its [shell] now; model/mcp/lsp need restart)",
                 app.workdir().display()
             ));
@@ -785,7 +785,7 @@ mod tests {
         use crate::provider::LlmClient;
         use crate::tools::ShellPolicy;
 
-        let dir = std::env::temp_dir().join(format!("lightrs-slash-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-slash-{}", std::process::id()));
         let cmd_dir = dir.join(".claude/commands");
         std::fs::create_dir_all(&cmd_dir).unwrap();
         std::fs::write(cmd_dir.join("audit.md"), "Audit the diff.").unwrap();
@@ -937,7 +937,7 @@ mod tests {
 
         pub(super) fn build(tag: &str) -> (PathBuf, App, Agent) {
             let dir = std::env::temp_dir()
-                .join(format!("lightrs-slash-{tag}-{}", std::process::id()));
+                .join(format!("freeloop-slash-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let app = App::new(AppConfig {
@@ -1139,9 +1139,9 @@ mod tests {
         run_slash("/todo", &mut agent, &mut app);
         assert!(last_ui_content(&agent).contains("no todos"));
 
-        std::fs::create_dir_all(dir.join(".lightrs")).unwrap();
+        std::fs::create_dir_all(dir.join(".freeloop")).unwrap();
         std::fs::write(
-            dir.join(".lightrs/todos.json"),
+            dir.join(".freeloop/todos.json"),
             r#"[{"content":"ship it","status":"in_progress"}]"#,
         )
         .unwrap();
@@ -1244,8 +1244,8 @@ mod tests {
         use crate::chat::{FileDiffUi, UiMessage};
 
         let (dir, mut app, mut agent) = fixture::build("undo2");
-        std::fs::create_dir_all(dir.join(".lightrs/backups")).unwrap();
-        std::fs::write(dir.join(".lightrs/backups/a.rs.1700000000.bak"), "old body").unwrap();
+        std::fs::create_dir_all(dir.join(".freeloop/backups")).unwrap();
+        std::fs::write(dir.join(".freeloop/backups/a.rs.1700000000.bak"), "old body").unwrap();
         std::fs::write(dir.join("a.rs"), "new body").unwrap();
         agent.push_ui_message(UiMessage::with_role(crate::chat::UiRole::User, "go"));
         agent.push_ui_message(UiMessage::tool_result(
@@ -1279,7 +1279,7 @@ mod tests {
         run_slash("/export", &mut agent, &mut app);
         let msg = last_ui_content(&agent);
         assert!(msg.contains("exported"), "{msg}");
-        let out = dir.join("lightrs-transcript.md");
+        let out = dir.join("freeloop-transcript.md");
         assert!(out.is_file(), "export path from {msg}");
         let text = std::fs::read_to_string(&out).unwrap();
         assert!(text.contains("question") && text.contains("answer"));
@@ -1350,7 +1350,7 @@ mod tests {
 
     #[test]
     fn memory_add_list_search_delete_in_temp_stores() {
-        let base = std::env::temp_dir().join(format!("lightrs-slash-memory-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("freeloop-slash-memory-{}", std::process::id()));
         let work = base.join("work");
         let home = base.join("home");
         let _ = std::fs::remove_dir_all(&base);

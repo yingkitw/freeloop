@@ -40,7 +40,7 @@ fn push_codex(out: &mut Vec<DetectedTool>) {
 
 /// `~/.codex/config.toml`: `model_provider` names a
 /// `[model_providers.<name>]` table holding `base_url` + `env_key`. Only emit
-/// a profile when the base_url maps to a provider lightrs speaks — a foreign
+/// a profile when the base_url maps to a provider freeloop speaks — a foreign
 /// provider would produce a broken config (default model on the wrong API).
 pub(crate) fn parse_codex_config(text: &str) -> Option<ModelProfile> {
     let doc: toml::Value = toml::from_str(text).ok()?;
@@ -238,7 +238,7 @@ pub(crate) fn parse_aider_config(text: &str, ext: Option<&str>) -> Option<ModelP
 
 /// `permissions.allow` `Bash(<prefix>:*)` entries → `[shell].allowlist`
 /// prefixes. Non-Bash rules (Edit/Write/WebFetch/…), `deny`, and `ask` are
-/// skipped — lightrs has no equivalents and silently carrying a partial deny
+/// skipped — freeloop has no equivalents and silently carrying a partial deny
 /// semantic would mislead.
 fn claude_shell_prefixes(v: &Value) -> Vec<String> {
     let mut out: Vec<String> = v

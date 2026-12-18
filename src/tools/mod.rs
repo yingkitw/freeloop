@@ -27,7 +27,7 @@ mod schemas;
 pub use backup::restore_from_backup;
 pub use background::BackgroundCleanup;
 pub(crate) use background::{command_for_approval, read_only_operation as background_read_only_operation};
-pub(crate) use preview::{WritePreview, preview_write_call};
+pub(crate) use preview::{PreviewContent, WritePreview, preview_write_call};
 pub(crate) use glob_pattern::glob_matches;
 pub use shell::RunCommandArgs;
 pub use shell_policy::ShellPolicy;
@@ -58,11 +58,11 @@ pub(crate) fn read_to_string_capped(path: &Path, max: u64) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// Create `<workdir>/.lightrs/` and (once) a `.gitignore` keeping
+/// Create `<workdir>/.freeloop/` and (once) a `.gitignore` keeping
 /// machine-generated state out of commits — `config.toml` stays
 /// committable on purpose (per-project shell/model policy is a team file).
-pub(crate) fn ensure_lightrs_dir(workdir: &Path) -> Option<PathBuf> {
-    let dir = workdir.join(".lightrs");
+pub(crate) fn ensure_freeloop_dir(workdir: &Path) -> Option<PathBuf> {
+    let dir = workdir.join(".freeloop");
     std::fs::create_dir_all(&dir).ok()?;
     let gi = dir.join(".gitignore");
     if !gi.exists() {
@@ -189,24 +189,24 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn ensure_lightrs_dir_writes_gitignore_once() {
-        let dir = std::env::temp_dir().join(format!("lightrs-gitign-{}", std::process::id()));
+    fn ensure_freeloop_dir_writes_gitignore_once() {
+        let dir = std::env::temp_dir().join(format!("freeloop-gitign-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        ensure_lightrs_dir(&dir).unwrap();
-        let gi = dir.join(".lightrs/.gitignore");
+        ensure_freeloop_dir(&dir).unwrap();
+        let gi = dir.join(".freeloop/.gitignore");
         let text = fs::read_to_string(&gi).unwrap();
         assert!(text.contains("audit.log*") && text.contains("backups/"));
         // User's own .gitignore is never clobbered.
         fs::write(&gi, "custom\n").unwrap();
-        ensure_lightrs_dir(&dir).unwrap();
+        ensure_freeloop_dir(&dir).unwrap();
         assert_eq!(fs::read_to_string(&gi).unwrap(), "custom\n");
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn capped_read_bounds_large_files() {
-        let dir = std::env::temp_dir().join(format!("lightrs-capread-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-capread-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let p = dir.join("big.md");
         fs::write(&p, "x".repeat(512 * 1024)).unwrap();
@@ -226,7 +226,7 @@ mod tests {
 
     #[test]
     fn patch_replaces_unique_snippet() {
-        let dir = std::env::temp_dir().join(format!("lightrs-patch-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-patch-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.txt"), "alpha\nbeta\n").unwrap();
@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn patch_flexible_indent() {
-        let dir = std::env::temp_dir().join(format!("lightrs-flex-patch-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-flex-patch-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.rs"), "    fn foo() {\n        bar();\n    }\n").unwrap();
@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn multi_edit_applies_two() {
-        let dir = std::env::temp_dir().join(format!("lightrs-multi-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-multi-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.txt"), "one\n").unwrap();
@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn parse_repairs_trailing_comma() {
-        let dir = std::env::temp_dir().join(format!("lightrs-json-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-json-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let args = r#"{"path":"x.txt","content":"hi",}"#;
@@ -288,7 +288,7 @@ mod tests {
 
     #[test]
     fn write_emits_diff() {
-        let dir = std::env::temp_dir().join(format!("lightrs-diff-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-diff-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.txt"), "old\n").unwrap();

@@ -1,6 +1,6 @@
 //! Persistent user memories carried over from code-cli, kept lean: JSON files,
 //! substring search, no embedding/index dependency. Project memory lives in
-//! `<workdir>/.lightrs/memory.json`; global memory in `~/.config/lightrs/memory.json`.
+//! `<workdir>/.freeloop/memory.json`; global memory in `~/.config/freeloop/memory.json`.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -41,11 +41,11 @@ impl MemoryStore {
     }
 
     pub fn project(workdir: &Path) -> Result<Self> {
-        Self::load(workdir.join(".lightrs/memory.json"))
+        Self::load(workdir.join(".freeloop/memory.json"))
     }
 
     pub fn global(home: &Path) -> Result<Self> {
-        Self::load(home.join(".config/lightrs/memory.json"))
+        Self::load(home.join(".config/freeloop/memory.json"))
     }
 
     pub fn entries(&self) -> &[MemoryEntry] {
@@ -125,13 +125,13 @@ fn next_id() -> String {
 }
 
 pub fn project_context(workdir: &Path) -> Option<String> {
-    context_from(MemoryStore::project(workdir).ok()?, ".lightrs/memory.json")
+    context_from(MemoryStore::project(workdir).ok()?, ".freeloop/memory.json")
 }
 
 pub fn global_context(home: &Path) -> Option<String> {
     context_from(
         MemoryStore::global(home).ok()?,
-        "~/.config/lightrs/memory.json",
+        "~/.config/freeloop/memory.json",
     )
 }
 
@@ -239,7 +239,7 @@ mod tests {
     use super::*;
 
     fn tempdir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lightrs-memory-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-memory-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

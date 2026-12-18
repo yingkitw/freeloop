@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn load_sorted_and_skips_junk() {
-        let dir = std::env::temp_dir().join(format!("lightrs-cmds-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-cmds-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         write(&dir, "b.md", "body b");
         write(&dir, "a.md", "---\ndescription: first\n---\nbody a");
@@ -175,8 +175,8 @@ mod tests {
 
     #[test]
     fn user_commands_load_and_project_shadows() {
-        let dir = std::env::temp_dir().join(format!("lightrs-cmds2-{}", std::process::id()));
-        let home = std::env::temp_dir().join(format!("lightrs-cmdsh-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-cmds2-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("freeloop-cmdsh-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&home);
         write(&dir, "shared.md", "project body");
@@ -194,8 +194,8 @@ mod tests {
     #[test]
     fn load_missing_dir_is_empty() {
         assert!(load_from(
-            Path::new("/nonexistent-lightrs-dir"),
-            Path::new("/nonexistent-lightrs-home")
+            Path::new("/nonexistent-freeloop-dir"),
+            Path::new("/nonexistent-freeloop-home")
         )
         .is_empty());
     }

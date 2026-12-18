@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn completes_unique_file() {
-        let dir = std::env::temp_dir().join(format!("lightrs-mention-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-mention-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("src")).unwrap();
         fs::write(dir.join("src/lib.rs"), "").unwrap();
@@ -134,7 +134,7 @@ mod tests {
     }
 
     fn fixture(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("lightrs-mention-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-mention-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("src")).unwrap();
         fs::create_dir_all(dir.join(".git/objects")).unwrap();

@@ -72,17 +72,22 @@ pub fn draw_input(frame: &mut Frame, area: Rect, app: &App) -> Rect {
     let input_lines: Vec<Line> = if let Some(ref ap) = app.pending_write_approval {
         write_approval_lines(ap, inner.width as usize)
     } else if let Some(ref ap) = app.pending_approval {
-        // Inner height fits ~3 command lines; overflow is summarized.
+        // Inner height fits ~3 command lines; the last visible row is
+        // reserved for the overflow summary — otherwise `… +N more` renders
+        // as row 4 and gets clipped by the block, invisible to the user
+        // (found by coverage pass: the branch ran, the pixels never did).
         const MAX_APPROVAL_LINES: usize = 3;
+        let overflow = ap.commands.len() > MAX_APPROVAL_LINES;
+        let take = if overflow { MAX_APPROVAL_LINES - 1 } else { MAX_APPROVAL_LINES };
         let mut rows: Vec<Line> = ap
             .commands
             .iter()
-            .take(MAX_APPROVAL_LINES)
+            .take(take)
             .map(|c| Line::from(Span::styled(crate::tools::shell::escape_controls(c), theme::busy())))
             .collect();
-        if ap.commands.len() > MAX_APPROVAL_LINES {
+        if overflow {
             rows.push(Line::from(Span::styled(
-                format!("… +{} more", ap.commands.len() - MAX_APPROVAL_LINES),
+                format!("… +{} more", ap.commands.len() - take),
                 theme::busy(),
             )));
         }
@@ -168,7 +173,7 @@ pub fn place_input_cursor(frame: &mut Frame, inner: Rect, app: &App) {
     frame.set_cursor_position(Position::new(x, y));
 }
 
-fn input_cursor_at_end(input: &str) -> (usize, usize) {
+pub(crate) fn input_cursor_at_end(input: &str) -> (usize, usize) {
     if input.is_empty() {
         return (0, 0);
     }

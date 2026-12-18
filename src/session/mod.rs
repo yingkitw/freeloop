@@ -8,13 +8,15 @@ use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::{Agent, TokenStats};
 use crate::chat::{ApiMessage, UiMessage, UiRole};
-use crate::paths::lightrs_sessions_dir;
+use crate::paths::freeloop_sessions_dir;
 
 const FORMAT_VERSION: u32 = 1;
 
@@ -33,7 +35,28 @@ pub struct SessionFile {
 }
 
 pub fn sessions_dir() -> PathBuf {
-    lightrs_sessions_dir()
+    #[cfg(test)]
+    if let Some(dir) = test_sessions_dir() {
+        return dir;
+    }
+    freeloop_sessions_dir()
+}
+
+/// Lib tests run in-process with the real `$HOME`, and the TUI save paths
+/// (`session::save`, driven by slash tests like `/rewind`/`/export`) write
+/// here — without this override every such test leaks a session file into
+/// the developer's real sessions dir. Self-initializing per-process temp
+/// root: hash-keyed per workdir, so parallel tests never collide. Prod
+/// builds are untouched (`#[cfg(test)]`).
+#[cfg(test)]
+fn test_sessions_dir() -> Option<PathBuf> {
+    static TEST_DIR: OnceLock<PathBuf> = OnceLock::new();
+    Some(TEST_DIR.get_or_init(|| {
+        let d = std::env::temp_dir()
+            .join(format!("freeloop-lib-test-sessions-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        d
+    }).clone())
 }
 
 pub fn session_path(workdir: &Path) -> PathBuf {
@@ -236,6 +259,21 @@ mod tests {
         let a = session_path(Path::new("/tmp/myproject"));
         let b = session_path(Path::new("/tmp/myproject"));
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn lib_tests_route_sessions_to_temp_not_real_home() {
+        // The cfg(test) override in `sessions_dir` must keep every in-process
+        // test save out of the developer's real `~/.config/freeloop/sessions`.
+        let p = session_path(Path::new("/tmp/myproject"));
+        assert!(
+            p.starts_with(std::env::temp_dir()),
+            "lib-test session save leaked outside temp: {p:?}"
+        );
+        assert!(
+            !p.starts_with(crate::paths::freeloop_config_dir()),
+            "lib-test session save wrote the real config dir: {p:?}"
+        );
     }
 
     #[test]

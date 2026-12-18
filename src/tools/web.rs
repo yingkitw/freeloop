@@ -107,7 +107,7 @@ pub async fn run_search(args: &str, cancel: Option<&watch::Receiver<bool>>) -> T
                     Err(e) => ToolOutcome::ok(format!("error: {e:#}")),
                 },
                 None => ToolOutcome::ok(
-                    "error: web_search needs BRAVE_SEARCH_API_KEY (or [web].brave_api_key in ~/.config/lightrs/config.toml)".to_string(),
+                    "error: web_search needs BRAVE_SEARCH_API_KEY (or [web].brave_api_key in ~/.config/freeloop/config.toml)".to_string(),
                 ),
             },
             Err(e) => ToolOutcome::ok(format!("error: {e:#}")),
@@ -145,7 +145,7 @@ fn search_api_key() -> Option<String> {
             return Some(key);
         }
     }
-    let path = crate::paths::lightrs_config_toml();
+    let path = crate::paths::freeloop_config_toml();
     let text = super::read_to_string_capped(&path, 64 * 1024)?;
     let value: toml::Value = toml::from_str(&text).ok()?;
     value
@@ -239,7 +239,7 @@ fn search_error(status: reqwest::StatusCode, body: &str) -> String {
         || status == reqwest::StatusCode::FORBIDDEN;
     if invalid_key {
         msg.push_str(
-            " — the Brave API key is invalid or expired; set BRAVE_SEARCH_API_KEY or [web].brave_api_key in ~/.config/lightrs/config.toml",
+            " — the Brave API key is invalid or expired; set BRAVE_SEARCH_API_KEY or [web].brave_api_key in ~/.config/freeloop/config.toml",
         );
     } else if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
         msg.push_str(" — rate limited; retry later");
