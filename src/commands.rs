@@ -56,7 +56,7 @@ fn scan_dir(dir: &Path) -> Vec<SlashDef> {
 pub const INIT_PROMPT: &str = "Analyze this project — read the manifest and README, skim the module layout — then write a concise AGENTS.md in the repo root. Include: project overview, structure map, build/test/lint commands, code conventions, and known pitfalls. If AGENTS.md already exists, read it first and improve it rather than overwriting blindly.";
 
 /// `/review` — read-only model pass over session write diffs (plan mode for one turn).
-pub const REVIEW_PROMPT: &str = "Review the code changes made in this session (diffs below when present). Focus on correctness, security, and maintainability. Use read-only tools (`read_file`, `grep`, `list_dir`, `glob_file_search`, `lsp`, `web_fetch`) as needed. Do not write files, patch, run shell commands, call MCP tools, or spawn sub-agents — review only. Reply with findings grouped by severity.";
+pub const REVIEW_PROMPT: &str = "Review the code changes made in this session (diffs below when present). Focus on bugs that show up when the code runs — correctness, security, state and error handling. Skip issues a compiler, type checker, or linter would catch; mention maintainability only when it hides a real bug. Use read-only tools (`read_file`, `grep`, `list_dir`, `glob_file_search`, `lsp`, `web_fetch`) as needed. Do not write files, patch, run shell commands, call MCP tools, or spawn sub-agents — review only. Reply with findings grouped by severity.";
 
 const REVIEW_DIFF_MAX: usize = 24 * 1024;
 

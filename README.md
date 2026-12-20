@@ -173,6 +173,6 @@ Compared against Claude Code, Codex CLI, OpenCode, and pi (rounds 1–9, latest 
 | Bounded reads everywhere | ✅ | ◐ | ◐ | ◐ | — |
 | ACP v1+v2 | ✅ | SDK | cloud/IDE | ✅/serve | RPC/SDK |
 
-**Gaps worth adopting** (ranked in TODO brainstorm): all shipped — `web_fetch`, plan mode, `/fork` + `/resume`, `[shell].format_command`, turn-end bell, `--output-schema`, `ask_user`. Latest intel round (9, 2026-12-18): two open Tier-A candidates (model identity in the system prompt following weak-model switches; compaction-growth audit) tracked in TODO.md; `/review` verified already shipping.
+**Gaps worth adopting** (ranked in TODO brainstorm): all shipped — `web_fetch`, plan mode, `/fork` + `/resume`, `[shell].format_command`, turn-end bell, `--output-schema`, `ask_user`. Latest intel round (10, 2026-12-20): `/review` gained CC-parity runtime-bug focus (skip linter-visible findings); queued-after-interrupt semantics verified already correct; desktop/plugin-economy signals reaffirmed as non-goals.
 
 **Deliberate non-goals**: hooks, keyring, own worktree management (sub-agent isolation delegates to the sibling `codebox` tool when installed), semantic index, tree-sitter, plugins, vim mode, image input/OCR, PDF extraction, browser OAuth flows, realtime websocket steering, Watsonx-specific backend support, provider-cost tables, share links. (MCP/sub-agents/LSP/OS-sandbox graduated from this list — see the lean implementations above.)

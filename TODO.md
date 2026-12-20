@@ -2,6 +2,8 @@
 
 ## Done
 
+- [x] **`/review` runtime-bug focus** (2026-12-20, competitive intel round 10 Tier A — CC 2.1.353 parity): `REVIEW_PROMPT` (src/commands.rs) now steers the review to "bugs that show up when the code runs — correctness, security, state and error handling", explicitly skipping compiler/type-checker/linter-visible findings (clippy already gates the loop — review output shouldn't duplicate it) and demoting maintainability notes unless they hide a real bug. One-line prompt change, no tests pinned the old wording, no doc drift (SPEC/README describe `/review` structurally). Round-10 audit companion finding: queued-input-after-interrupt (CC 2.1.353 bug class) verified already correct — `events.rs` drains queued lines back into the composer on `Interrupted` so stopped work is never auto-restarted.
+
 - [x] **Dependency/footprint/speed optimization pass (2026-12-20)** — release **5,305,552 → 4,848,336 B (−457 KB)** with no feature loss, faster clean builds (no C toolchain), and smaller idle footprint:
   - **TLS stack: aws-lc-rs → ring**. reqwest 0.13's `rustls` feature hard-wires the aws-lc-rs provider (C/C++ `aws-lc-sys` + cmake build chain). Switched to `rustls-no-provider` + a direct `rustls`(ring) dep and added `provider::http::ensure_tls_provider` — the one-funnel `Once` install of ring as the process default (reqwest panics at client-build time otherwise: rustls's feature-flag auto-selection only covers its own internal paths, not reqwest's explicit `get_default()` check; 123 tests failed until the install landed, which is the regression signal to remember). −14 lockfile crates (aws-lc-sys, cmake, combine, dunce, fs_extra, jobserver, pkg-config, quinn×3, …), no C toolchain needed to build. `ring::default_provider` deprecation = post-quantum KEX only (aws-lc-rs exclusive); classical X25519 is fine for GLM/Kimi/MiniMax — documented `#[allow]`. Pinned by a live-network `#[ignore]` test: `cargo test --release --lib -- --ignored live_tls_handshake` (real HTTPS round-trip through `build_http_client`).
   - **Profile validated, not changed**: fat LTO + CGU 1 beats thin LTO + CGU 16 on BOTH axes for this dep set — 4,848,336 B vs 7,492,272 B and faster (deps stay bitcode-only; single whole-program codegen pass does cross-crate DCE). `opt-level = "s"` costs +1.2 MB over "z". The 2026-11 size-tuning conclusions re-confirmed with numbers; recorded in MEMORY.md so they're not re-litigated.
@@ -452,6 +454,35 @@ Per-parameter MCP permission rules, project-MCP approval queue, extension
 host APIs (pending namespaces), local llama.cpp model routing, subscriptions,
 background job table / job escalation, web/desktop/SSH remote surfaces,
 plugin/bundle economy.
+
+## Competitive intelligence round 10 (2026-12-20 — post-footprint-pass sweep)
+
+Sources: Claude Code 2.1.353 changelog (official), opencode v2.5.0–v2.6.5
+releases, goose v1.62–1.64, crush v1.0.0 (Dec 10 — FSL license, positioning
+only), codex 0.180.0-alpha (alpha, skipped), aider v0.86 (model churn).
+pi 1.10.0 remains latest (covered round 9).
+
+| Project | Current signal | Fit for freeloop |
+|---|---|---|
+| Claude Code 2.1.353 | Code Review "stop looking for errors your compiler or type checker would catch… focus on bugs that show up when the code runs"; `ctrl+x d` deny-and-continue; auto mode injects block rules into the prompt; queued-message-restarts-stopped-work bug fixed; compaction/idle-compaction transcript bugs (GB class, round 9) | **Review prompt focus: adopt** (Tier A — one-line change to `REVIEW_PROMPT`). Queued-after-interrupt: **verified already correct** (`events.rs` drains queued lines back into the editor on `Interrupted` — pi parity, anticipated the class). Compaction growth: invariant pinned round 9. Deny-rules-in-prompt: low value (freeloop allowlists are usually empty) — pattern note only |
+| opencode v2.5–v2.6.5 | Desktop tab strip / Home / sessions sidebar churn; v2.5.0 shares one connection for stateless-transport remote MCP servers; v2.4.4 custom model responses in HTTP hooks | Desktop/plugin economy — non-goals reaffirmed. Stateless MCP connection sharing: non-goal (round 8 standing) |
+| goose v1.62–1.64 | v1.63 "deliver subdirectory hints in tool results to preserve the prompt cache"; v1.64 passes tool result+error to PostToolUse hooks; v1.62 verified elicitation requesters | Cache-preserving tool-result context: pattern worth remembering (context rides in tool results, not prompts) but no freeloop action — no prompt-cache engineering against GLM/Kimi/MiniMax yet. Hooks: not in charter |
+| crush v1.0.0 | FSL source-available license, 1.0 milestone | License/positioning data point only |
+| aider v0.86.0 | Model alias churn | Nothing |
+
+### Tier A — adopt
+
+- **`/review` runtime-bug focus** — **shipped same session** (2026-12-20):
+  `REVIEW_PROMPT` now steers to "bugs that show up when the code runs —
+  correctness, security, state and error handling" and explicitly skips
+  compiler/type-checker/linter-visible issues (freeloop already runs clippy
+  in the loop; review output shouldn't duplicate it). CC 2.1.353 parity.
+
+### Tier B — audited, no action
+
+- Queued-input-after-interrupt (CC bug class): verified freeloop drains the
+  queue into the composer on interrupt — the exact CC fix, already shipped.
+
 
 ## Scorecard (2026-12-07, rev 10 — loop + CLI audit)
 
