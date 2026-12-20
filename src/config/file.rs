@@ -45,6 +45,19 @@ pub(crate) struct FileConfig {
     /// user's own `deny` (first-match makes ordering the enforcement).
     #[serde(default)]
     pub policy: Vec<crate::policy::PolicyRule>,
+    /// `[context]` — budget/summary policy. Global file only: a project
+    /// overlay spending tokens on summary calls is a wallet decision.
+    pub context: Option<FileContext>,
+}
+
+/// `[context]` — budget/summary policy. Global file only.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct FileContext {
+    /// Spend a model call on a structured rolling summary whenever stored
+    /// compaction drops whole turns. Default false — the mechanical digest
+    /// always runs; this adds the LLM pass (stage 2).
+    #[serde(default)]
+    pub auto_summary: bool,
 }
 
 /// `[trust]` — canonical workdir paths allowed to supply a project overlay.

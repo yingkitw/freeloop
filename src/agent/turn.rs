@@ -158,19 +158,43 @@ impl Agent {
                 agent.lock().await.drain_steering(steer);
             }
 
-            let (client, fallback, request, ui_history, workdir, shell_policy) = {
+            let (client, fallback, request, ui_history, workdir, shell_policy, summary_job) = {
                 let mut g = agent.lock().await;
+                let request = g.build_chat_request();
+                // Stage-2 rolling summary may have been queued by the
+                // compaction above (auto drops with `[context].auto_summary`)
+                // or by `/compact <focus>` — generated off the lock, then the
+                // request is rebuilt with the updated digest.
+                let summary_job = g.take_pending_summary();
                 (
                     g.client.clone(),
                     g.fallback_client.clone(),
-                    g.build_chat_request(),
+                    request,
                     g.ui_transcript(),
                     Arc::clone(&g.workdir),
                     g.shell_policy.clone(),
+                    summary_job,
                 )
             };
+            let request = if let Some(job) = summary_job {
+                match Self::generate_summary(&client, &job, &cancel).await {
+                    Ok((text, usage)) => {
+                        let mut g = agent.lock().await;
+                        g.apply_summary_text(text);
+                        g.record_summary_usage(usage.as_ref());
+                    }
+                    Err(e) => {
+                        agent.lock().await.push_system(format!(
+                            "context summary failed — mechanical digest kept ({e:#})"
+                        ));
+                    }
+                }
+                agent.lock().await.build_chat_request()
+            } else {
+                request
+            };
 
-            let (message, finish_reason, usage) = Self::fetch_model_message(
+            let result = Self::fetch_model_message(
                 &client,
                 fallback.as_ref(),
                 request,
@@ -178,7 +202,34 @@ impl Agent {
                 &mut on,
                 cancel.clone(),
             )
-            .await?;
+            .await;
+            // Tier B — one recover-and-retry on a full context window: compact
+            // stored history to the wire budget (digest records dropped turns),
+            // then re-ask once. Any second failure surfaces untouched.
+            let (message, finish_reason, usage) = match result {
+                Err(e)
+                    if !crate::provider::is_interrupted(&e)
+                        && crate::provider::is_context_overflow(&e) =>
+                {
+                    let mut g = agent.lock().await;
+                    g.push_system(
+                        "context overflow — compacting history and retrying once",
+                    );
+                    g.recover_overflow();
+                    let retry = g.build_chat_request();
+                    drop(g);
+                    Self::fetch_model_message(
+                        &client,
+                        fallback.as_ref(),
+                        retry,
+                        &ui_history,
+                        &mut on,
+                        cancel.clone(),
+                    )
+                    .await?
+                }
+                other => other?,
+            };
 
             // Approval prompt must run with the mutex FREE: the TUI needs
             // `blocking_lock` to draw the banner and read the y/n reply.
@@ -266,13 +317,15 @@ impl Agent {
 
 
     fn build_chat_request(&mut self) -> ChatRequest {
-        self.auto_compact_context();
-        self.close_orphaned_tool_calls();
+        // Effective model first — it names the context-window denominator
+        // (`context_budgets`) AND the wire label stamped below.
         let model = if self.weak_active {
             self.weak_model.clone().unwrap_or_default()
         } else {
             self.client.model().to_string()
         };
+        self.auto_compact_context();
+        self.close_orphaned_tool_calls();
         let mut messages = self.messages_for_request();
         // One-time transparency note when the wire window first trims history.
         let wire_turns = super::context::user_turn_count(&messages);
@@ -335,6 +388,28 @@ impl Agent {
             }
             ok => ok,
         }
+    }
+
+    /// Stage-2 rolling summary (pi compaction parity): one structured-summary
+    /// call that replaces the mechanical digest. Input is the digest itself
+    /// (it already holds the dropped turns' shape) plus the session's changed
+    /// files; the previous summary is part of the digest — chained by
+    /// construction. On failure the turn loop keeps the mechanical digest.
+    async fn generate_summary(
+        client: &Arc<dyn ModelClient>,
+        job: &super::SummaryJob,
+        cancel: &watch::Receiver<bool>,
+    ) -> Result<(String, Option<TokenUsage>)> {
+        let request = super::summary_chat_request(client.model(), job);
+        let (message, _, usage) = client
+            .send(request, &mut |_| {}, cancel.clone())
+            .await?;
+        let text = message
+            .text_content()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        Ok((text, usage))
     }
 
     fn after_model_response(&mut self, usage: Option<&TokenUsage>, finish_reason: Option<&str>) {

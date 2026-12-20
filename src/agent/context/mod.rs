@@ -1,14 +1,17 @@
 //! Context management — what freeloop stores vs. what it sends. See
 //! `docs/context.md` for the full budget spec.
 //!
-//! Two layers, deliberately separate:
-//! - **`wire`**: bounds each request payload (last-N turns + byte budget) on a
-//!   *copy* — `api_history` stays intact for `/rewind` and session save.
+//! Three pieces, deliberately separate:
+//! - **`wire`**: bounds each request payload (turn backstop + token budget,
+//!   window-derived when the model's window is known) on a *copy* —
+//!   `api_history` stays intact for `/rewind` and session save; the model
+//!   label and rolling digest are stamped into the wire system prompt only.
 //! - **`compact`**: shrinks stored history destructively (tool/arg stubs, then
-//!   oldest-turn drops) so sessions stay small.
+//!   oldest-turn drops) so sessions stay small; dropped turns fold into the
+//!   rolling digest so later tasks keep their memory.
 //! - **`tokens`**: `chars/4` estimation + real provider usage + breakdowns.
 
-mod compact;
+pub(crate) mod compact;
 pub(crate) mod tokens;
 pub(crate) mod wire;
 
@@ -19,38 +22,144 @@ pub(crate) use wire::*;
 use crate::agent::Agent;
 use crate::chat::{ApiMessage, ApiRole, TokenUsage};
 
-/// Raw-history estimate at which stored compaction stubs old tool data.
+/// Raw-history estimate at which stored compaction stubs old tool data
+/// (unknown-window fallback).
 pub(crate) const AUTO_COMPACT_TOKENS: u32 = 32_000;
-/// Raw-history estimate above which whole oldest turns are dropped permanently.
+/// Raw-history estimate above which whole oldest turns are dropped permanently
+/// (unknown-window fallback).
 pub(crate) const HISTORY_HARD_CAP_TOKENS: u32 = 64_000;
+/// Headroom kept free on a *known* model window — output + safety (pi
+/// `reserveTokens`). Everything above it is spendable on history.
+pub(crate) const WINDOW_RESERVE_TOKENS: u32 = 16_000;
+/// Slack beyond the wire budget before stored history drops whole turns.
+pub(crate) const DROP_SLACK_TOKENS: u32 = 48_000;
+/// Recent tool data kept full-fidelity by auto-compaction on known windows
+/// (pi `keepRecentTokens` parity). Unknown windows keep `COMPACT_KEEP_TOOLS`
+/// results instead.
+pub(crate) const KEEP_RECENT_TOKENS: u32 = 20_000;
+/// Turn-count backstop once the window is known — the token budget does the
+/// real work (chars/4 can underestimate CJK, so the backstop stays generous).
+pub(crate) const WINDOW_TURN_BACKSTOP: usize = 200;
+
+/// Effective request/wire/history bounds for one build. Derived from the
+/// *effective request model's* published window; the constants above are the
+/// fallback for unknown or small windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ContextBudgets {
+    /// Max user turns on the wire (`MAX_RESENT_TURNS` backstop).
+    pub wire_turns: usize,
+    /// Max estimated tokens on the wire (`WIRE_BUDGET_TOKENS` fallback).
+    pub wire_tokens: u32,
+    /// Raw-history estimate at which stale tool data gets stubbed.
+    pub stub_at: u32,
+    /// Raw-history estimate at which whole oldest turns drop (→ digest).
+    pub drop_at: u32,
+    /// Recent tool data compaction keeps intact.
+    pub keep_recent: compact::ToolKeepWindow,
+}
+
+/// Window-derived budgets: wire ≈ window − 16k, stubs start once raw history
+/// exceeds what the wire would send anyway, drops begin one legacy window
+/// (48k) later. Unknown/small windows fall back to the fixed lean constants.
+pub(crate) fn budgets_for_window(window: Option<u32>) -> ContextBudgets {
+    match window {
+        Some(w) if w > HISTORY_HARD_CAP_TOKENS => {
+            let wire = w - WINDOW_RESERVE_TOKENS;
+            ContextBudgets {
+                wire_turns: WINDOW_TURN_BACKSTOP,
+                wire_tokens: wire,
+                stub_at: wire,
+                drop_at: wire + DROP_SLACK_TOKENS,
+                keep_recent: compact::ToolKeepWindow::Tokens(KEEP_RECENT_TOKENS),
+            }
+        }
+        _ => ContextBudgets {
+            wire_turns: MAX_RESENT_TURNS,
+            wire_tokens: WIRE_BUDGET_TOKENS,
+            stub_at: AUTO_COMPACT_TOKENS,
+            drop_at: HISTORY_HARD_CAP_TOKENS,
+            keep_recent: compact::ToolKeepWindow::Count(COMPACT_KEEP_TOOLS),
+        },
+    }
+}
 
 impl Agent {
+    /// Budgets for the model the *next request* will use — weak routing stays
+    /// active across read-only steps, so its window is the honest denominator.
+    pub(crate) fn context_budgets(&self) -> ContextBudgets {
+        budgets_for_window(crate::config::model_context_window(self.effective_model()))
+    }
+
     /// Stored-history compaction run before every request (auto `/compact`):
-    /// above `AUTO_COMPACT_TOKENS` stub old tool bodies + tool_call args;
-    /// above `HISTORY_HARD_CAP_TOKENS` drop whole oldest turns permanently.
-    /// Measured on the **raw** history estimate — the wire payload has its own
-    /// tighter window in `wire::messages_for_api`.
+    /// above `stub_at` stub tool data older than the recent-keep window;
+    /// above `drop_at` drop whole oldest turns permanently, folding each into
+    /// the rolling digest. Measured on the **raw** history estimate — the
+    /// wire payload has its own tighter window in `wire::messages_for_api`.
     pub(crate) fn auto_compact_context(&mut self) {
+        let b = self.context_budgets();
         let raw_est = estimate_context_tokens(&self.api_history);
-        if raw_est < AUTO_COMPACT_TOKENS {
+        if raw_est < b.stub_at {
             return;
         }
-        let n_tools = compact_tool_messages(&mut self.api_history, COMPACT_KEEP_TOOLS);
-        let n_args = compact_tool_call_args(&mut self.api_history, COMPACT_KEEP_TOOLS);
+        let keep = match b.keep_recent {
+            compact::ToolKeepWindow::Count(n) => n,
+            compact::ToolKeepWindow::Tokens(t) => {
+                compact::keep_recent_tool_count(&self.api_history, t)
+            }
+        };
+        let n_tools = compact_tool_messages(&mut self.api_history, keep);
+        let n_args = compact_tool_call_args(&mut self.api_history, keep);
         let mut dropped = 0usize;
-        while estimate_context_tokens(&self.api_history) > HISTORY_HARD_CAP_TOKENS
-            && drop_oldest_turn(&mut self.api_history)
+        while estimate_context_tokens(&self.api_history) > b.drop_at
+            && self.drop_oldest_turn_digestible()
         {
             dropped += 1;
         }
         if n_tools + n_args + dropped > 0 {
             self.refresh_context_estimate();
-            self.push_system(format!(
+            let mut note = format!(
                 "context auto-compact: {n_tools} tool result(s), {n_args} call arg(s), {dropped} old turn(s) dropped (~{raw_est} → ~{} est)",
                 self.estimated_context_tokens
-            ));
+            );
+            if dropped > 0 {
+                note.push_str(" — dropped turns folded into the rolling digest");
+                if self.auto_summary {
+                    self.pending_summary = Some(self.summary_job(None));
+                }
+            }
+            self.push_system(note);
         }
         self.context_warned_above = self.context_warned_above.max(raw_est);
+    }
+
+    /// Tier B — provider rejected the request because the window is full:
+    /// stub stale tool data, then drop whole turns (digest recorded) until the
+    /// estimate fits the wire budget again, and queue a stage-2 summary. The
+    /// turn loop retries the request once; the summary rides the next step.
+    pub(crate) fn recover_overflow(&mut self) {
+        let b = self.context_budgets();
+        let keep = match b.keep_recent {
+            compact::ToolKeepWindow::Count(n) => n,
+            compact::ToolKeepWindow::Tokens(t) => {
+                compact::keep_recent_tool_count(&self.api_history, t)
+            }
+        };
+        let n_tools = compact_tool_messages(&mut self.api_history, keep);
+        let n_args = compact_tool_call_args(&mut self.api_history, keep);
+        let mut dropped = 0usize;
+        while estimate_context_tokens(&self.api_history) > b.wire_tokens
+            && self.drop_oldest_turn_digestible()
+        {
+            dropped += 1;
+        }
+        self.refresh_context_estimate();
+        self.push_system(format!(
+            "context recovery: {n_tools} tool stub(s), {n_args} arg stub(s), {dropped} turn(s) dropped → digest (~{} est)",
+            self.estimated_context_tokens
+        ));
+        if dropped > 0 {
+            self.pending_summary = Some(self.summary_job(None));
+        }
     }
 
     /// A turn interrupted mid-tool-batch leaves an assistant `tool_calls`
@@ -170,12 +279,18 @@ impl Agent {
     }
 
     /// Manual `/compact`: stub old tool bodies + call args in stored history.
-    pub fn compact_history(&mut self) -> usize {
+    /// With focus instructions, additionally queue a focused stage-2 rolling
+    /// summary — generated from the digest with the next request (mechanical
+    /// digest is the always-available fallback).
+    pub fn compact_history(&mut self, focus: Option<String>) -> usize {
         let n = compact_tool_messages(&mut self.api_history, COMPACT_KEEP_TOOLS)
             + compact_tool_call_args(&mut self.api_history, COMPACT_KEEP_TOOLS);
         self.ensure_system_prompt();
         self.context_warned_above = 0;
         self.refresh_context_estimate();
+        if let Some(focus) = focus {
+            self.queue_summary(Some(focus));
+        }
         n
     }
 
@@ -186,15 +301,38 @@ impl Agent {
         let wire_turns = user_turn_count(&msgs);
         let history_turns = user_turn_count(&self.api_history);
         let window = crate::config::model_context_window(self.client.model());
+        let b = budgets_for_window(window);
         let win_label = window.map_or_else(
             || "window ?".to_string(),
             |w| format!("window {}k", w / 1_000),
         );
+        let wire_label = match window {
+            Some(_) => format!(
+                "wire ≤{} turns / ~{}k est (window −{}k)",
+                b.wire_turns,
+                b.wire_tokens / 1_000,
+                WINDOW_RESERVE_TOKENS / 1_000
+            ),
+            None => format!(
+                "wire ≤{} turns / ~{}k est",
+                b.wire_turns,
+                b.wire_tokens / 1_000
+            ),
+        };
+        let stub_label = match window {
+            Some(w) if w > HISTORY_HARD_CAP_TOKENS => format!(
+                "stored stub ≥{}k / drop ≥{}k (window-derived)",
+                b.stub_at / 1_000,
+                b.drop_at / 1_000
+            ),
+            _ => format!(
+                "stored stub ≥{}k / drop ≥{}k",
+                b.stub_at / 1_000,
+                b.drop_at / 1_000
+            ),
+        };
         let mut out = format!(
-            "limits: {win_label} · wire ≤{MAX_RESENT_TURNS} turns / ~{}k est · stored stub ≥{}k / drop ≥{}k · tool ≤{}B · ui ≤{}\nwire: {wire_turns} of {history_turns} turns · {} msgs{}\nbreakdown: {}",
-            WIRE_BUDGET_TOKENS / 1_000,
-            AUTO_COMPACT_TOKENS / 1_000,
-            HISTORY_HARD_CAP_TOKENS / 1_000,
+            "limits: {win_label} · {wire_label} · {stub_label} · tool ≤{}B · ui ≤{}\nwire: {wire_turns} of {history_turns} turns · {} msgs{}",
             TOOL_API_MAX,
             crate::agent::helpers::MAX_UI_MESSAGES,
             msgs.len(),
@@ -202,8 +340,20 @@ impl Agent {
                 " · ~{}% of window",
                 u64::from(estimate_context_tokens(&msgs)) * 100 / u64::from(w)
             )),
-            format_breakdown(&context_breakdown(&msgs))
         );
+        if !self.digest_facts.is_empty() {
+            let chars = compact::render_digest(&self.digest_facts).chars().count();
+            out.push_str(&format!(
+                "\ndigest: {} entr{} · ~{}k est on the wire",
+                self.digest_facts.len(),
+                if self.digest_facts.len() == 1 { "y" } else { "ies" },
+                chars / 4 / 1_000 + 1,
+            ));
+        }
+        out.push_str(&format!(
+            "\nbreakdown: {}",
+            format_breakdown(&context_breakdown(&msgs))
+        ));
         let top = top_consumers(&msgs, 3);
         if !top.is_empty() {
             out.push_str(&format!("\ntop: {}", top.join(" · ")));
@@ -221,7 +371,7 @@ mod tests {
     use std::sync::Arc;
 
     use crate::agent::Agent;
-    use crate::chat::ApiMessage;
+    use crate::chat::{ApiMessage, ApiRole};
     use crate::provider::LlmClient;
     use crate::tools::ShellPolicy;
 
@@ -309,7 +459,7 @@ mod tests {
             ));
         }
         a.context_warned_above = 50_000;
-        let n = a.compact_history();
+        let n = a.compact_history(None);
         assert!(n >= 1, "expected stubs, got {n}");
         assert_eq!(a.context_warned_above, 0);
         // Older tool bodies stubbed; the keep-window tail stays intact.
@@ -428,8 +578,11 @@ mod tests {
         assert_eq!(a.api_history[0].role, ApiRole::System);
         for i in 0..40 {
             // One tool round: oversized call args (past the 512 B stub limit)
-            // and an oversized tool result (past the 6 KiB tool cap).
-            a.api_history.push(ApiMessage::user(format!("turn {i}")));
+            // and an oversized tool result (past the 6 KiB tool cap), plus fat
+            // user text that stubbing can't shrink — so whole-turn drops (the
+            // digest path) genuinely run too.
+            a.api_history
+                .push(ApiMessage::user(format!("turn {i}: {}", "u".repeat(40_000))));
             a.api_history.push(ApiMessage {
                 role: ApiRole::Assistant,
                 content: None,
@@ -470,15 +623,127 @@ mod tests {
             assert_eq!(a.api_history[0].role, ApiRole::System);
             assert!(!a.api_history[0].text_content().unwrap().contains("model: "));
         }
+        // Dropped turns fold into the rolling digest, and the digest is
+        // bounded — it never grows with the number of compactions.
+        assert!(!a.digest_facts.is_empty(), "drops fold into the digest");
+        assert!(
+            super::render_digest(&a.digest_facts).chars().count()
+                <= super::DIGEST_MAX_CHARS,
+            "digest escaped its cap"
+        );
         // Old stubs are idempotent — old tool bodies are exactly the stub,
         // not stubs stacked on stubs.
         for m in a.api_history.iter().filter(|m| m.role == ApiRole::Tool) {
             let body = m.text_content().unwrap();
             assert!(
-                body == "y".repeat(12_000) || body == super::compact::COMPACTED_TOOL,
+                body == "y".repeat(12_000) || body == crate::agent::context::COMPACTED_TOOL,
                 "unexpected tool body: {:?}",
                 &body[..body.len().min(60)]
             );
         }
+    }
+
+    #[test]
+    fn budgets_fallback_for_unknown_window() {
+        let b = super::budgets_for_window(None);
+        assert_eq!(b.wire_turns, super::MAX_RESENT_TURNS);
+        assert_eq!(b.wire_tokens, super::WIRE_BUDGET_TOKENS);
+        assert_eq!(b.stub_at, super::AUTO_COMPACT_TOKENS);
+        assert_eq!(b.drop_at, super::HISTORY_HARD_CAP_TOKENS);
+        assert!(matches!(
+            b.keep_recent,
+            super::compact::ToolKeepWindow::Count(super::COMPACT_KEEP_TOOLS)
+        ));
+    }
+
+    #[test]
+    fn budgets_scale_with_known_window() {
+        let b = super::budgets_for_window(Some(262_144)); // kimi-k2-0905
+        assert_eq!(b.wire_tokens, 262_144 - super::WINDOW_RESERVE_TOKENS);
+        assert_eq!(b.stub_at, b.wire_tokens);
+        assert_eq!(b.drop_at, b.wire_tokens + super::DROP_SLACK_TOKENS);
+        assert_eq!(b.wire_turns, super::WINDOW_TURN_BACKSTOP);
+        assert!(matches!(
+            b.keep_recent,
+            super::compact::ToolKeepWindow::Tokens(super::KEEP_RECENT_TOKENS)
+        ));
+        // Unknown or too-small windows fall back to the lean constants.
+        assert_eq!(
+            super::budgets_for_window(Some(8_192)),
+            super::budgets_for_window(None)
+        );
+        assert_eq!(super::budgets_for_window(Some(262_144)).wire_turns, 200);
+    }
+
+    #[test]
+    fn auto_compact_drops_turns_into_digest() {
+        let mut a = agent(); // unknown model → fallback budgets (drop ≥ 64k est)
+        // Fat *user* text — stubbing cannot shrink it, so whole-turn drops
+        // (the digest path) must kick in.
+        for i in 0..14 {
+            a.api_history
+                .push(ApiMessage::user(format!("task {i}: fix bug {i}\n{}", "d".repeat(30_000))));
+            a.api_history.push(ApiMessage::tool_result(
+                format!("t{i}"),
+                "write_file",
+                "x".repeat(1_000),
+            ));
+        }
+        a.auto_compact_context();
+        assert!(!a.digest_facts.is_empty(), "dropped turns fold into the digest");
+        assert!(
+            a.digest_facts.iter().any(|f| f.contains("task 0:")),
+            "oldest dropped turn recorded: {:?}",
+            a.digest_facts
+        );
+        // The digest never lands in stored history.
+        assert!(!a.api_history[0].text_content().unwrap().contains("digest"));
+        // The in-flight turn and system prompt survive.
+        assert_eq!(a.api_history[0].role, ApiRole::System);
+        assert!(a
+            .api_history
+            .iter()
+            .filter(|m| m.role == ApiRole::User)
+            .count()
+            >= 1);
+    }
+
+    #[test]
+    fn digest_rides_wire_not_history() {
+        let mut a = agent();
+        a.push_digest_fact("- asked: \"fix the parser\" (files: src/parse.rs)".into());
+        let wire = a.messages_for_request();
+        let sys = wire[0].text_content().unwrap();
+        assert!(sys.contains("earlier conversation digest"), "{sys}");
+        assert!(sys.contains("src/parse.rs"), "{sys}");
+        assert!(
+            !a.api_history[0].text_content().unwrap().contains("digest"),
+            "stored prompt stays digest-free"
+        );
+    }
+
+    #[test]
+    fn push_digest_fact_trims_oldest_and_caps_single_fact() {
+        let mut a = agent();
+        let fact = "x".repeat(500);
+        for i in 0..20 {
+            a.push_digest_fact(format!("{fact} #{i}"));
+        }
+        let render = super::render_digest(&a.digest_facts);
+        assert!(
+            render.chars().count() <= super::DIGEST_MAX_CHARS,
+            "digest cap not enforced: {}",
+            render.chars().count()
+        );
+        // Oldest facts were dropped first.
+        assert!(!render.contains("#0"), "oldest fact trimmed first");
+        // A single oversized fact is truncated in place, not dropped.
+        let mut a = agent();
+        a.push_digest_fact("y".repeat(super::DIGEST_MAX_CHARS + 500));
+        assert_eq!(a.digest_facts.len(), 1);
+        assert!(a.digest_facts[0].ends_with(super::DIGEST_TRUNCATED));
+        assert!(
+            a.digest_facts[0].chars().count() <= super::DIGEST_MAX_CHARS + super::DIGEST_TRUNCATED.len()
+        );
     }
 }

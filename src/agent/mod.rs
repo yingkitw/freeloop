@@ -13,7 +13,7 @@ pub use context::tokens::{
     ContextBreakdown, TokenStats, TokenSummary, context_compact_text, context_usage_text,
 };
 
-use crate::chat::{ApiMessage, ApiRole, UiMessage, UiRole};
+use crate::chat::{ApiMessage, ApiRole, ChatRequest, TokenUsage, UiMessage, UiRole};
 use crate::session::SessionFile;
 use crate::provider::{LlmClient, ModelClient};
 use crate::skills::SkillCatalog;
@@ -115,6 +115,61 @@ pub struct Agent {
     pub(crate) heal_ran: u32,
     /// One-shot `[sys]` note once the wire window first sends fewer turns than history holds.
     pub(crate) wire_window_noted: bool,
+    /// Rolling digest of completed turns dropped from stored history — one
+    /// entry per task (or a single stage-2 LLM summary). Injected wire-only;
+    /// persisted so sessions stay resumable across compactions.
+    pub(crate) digest_facts: Vec<String>,
+    /// Queued stage-2 summary job (auto after drops when `[context].auto_summary`,
+    /// or `/compact <focus>`); fulfilled by the turn loop before the next request.
+    pub(crate) pending_summary: Option<SummaryJob>,
+    /// `[context].auto_summary` — spend a model call to replace the mechanical
+    /// digest with a structured summary whenever drops occur. Default off.
+    pub(crate) auto_summary: bool,
+}
+
+/// Pending stage-2 rolling-summary request: the current mechanical digest,
+/// cumulative changed files, and optional `/compact <focus>` instructions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SummaryJob {
+    pub focus: Option<String>,
+    pub digest: String,
+    pub changed_files: Vec<String>,
+}
+
+/// The stage-2 summary model request — shared by the turn-loop path and the
+/// TUI's background `/compact <focus>` spawn (pi section format).
+pub(crate) fn summary_chat_request(model: &str, job: &SummaryJob) -> ChatRequest {
+    let focus = job
+        .focus
+        .as_deref()
+        .map(|f| format!("\nFocus: preserve everything relevant to this thread: {f}\n"))
+        .unwrap_or_default();
+    let prompt = format!(
+        "You maintain the rolling digest of completed work earlier in this session. \
+Rewrite it as a structured summary that lets a continuation carry on seamlessly.\n\
+\nCurrent digest:\n{digest}\n\
+\nFiles modified this session: {files}\n{focus}\
+\nRespond with ONLY the summary in these sections:\n\
+## Goal\n## Progress (Done / In Progress / Blocked)\n## Key Decisions\n## Next Steps\n## Files\n\n\
+Keep it under 800 words. Preserve specifics: file paths, commands, error messages, decisions.",
+        digest = job.digest,
+        files = job.changed_files.join(", "),
+        focus = focus,
+    );
+    ChatRequest {
+        model: model.to_string(),
+        messages: vec![
+            ApiMessage::system(
+                "You compress coding-session history. Output the structured summary only.",
+            ),
+            ApiMessage::user(prompt),
+        ],
+        tools: None,
+        tool_choice: None,
+        stream: None,
+        stream_options: None,
+        reasoning_effort: None,
+    }
 }
 
 impl Agent {
@@ -178,6 +233,9 @@ impl Agent {
             mcp_names: Vec::new(),
             heal_ran: 0,
             wire_window_noted: false,
+            digest_facts: Vec::new(),
+            pending_summary: None,
+            auto_summary: false,
         };
         agent.refresh_context_estimate();
         agent
@@ -201,6 +259,7 @@ impl Agent {
         }
         agent.set_weak_model(cfg.weak_model.clone());
         agent.thinking = cfg.thinking.clone();
+        agent.set_auto_summary(cfg.auto_summary);
         agent.set_format_command(cfg.format_command.clone());
         agent.write_policy = cfg.write_policy.clone();
         if cfg.read_only {
@@ -226,7 +285,21 @@ impl Agent {
     }
 
     pub(crate) fn messages_for_request(&self) -> Vec<ApiMessage> {
-        context::messages_for_api(&self.api_history, self.active_user_expansion.as_deref())
+        let mut wire = context::messages_for_api(
+            &self.api_history,
+            self.active_user_expansion.as_deref(),
+            self.context_budgets(),
+        );
+        // Rolling digest rides the wire system prompt only — stored history
+        // (and therefore `/rewind`, `/rewind`'s branches, and session files)
+        // never contains it.
+        if !self.digest_facts.is_empty() {
+            context::append_digest_to_system(
+                &mut wire,
+                &context::render_digest(&self.digest_facts),
+            );
+        }
+        wire
     }
 
     pub(crate) fn finish_user_turn_api(&mut self) {
@@ -285,6 +358,7 @@ impl Agent {
             .collect();
         self.token_stats = saved.token_stats;
         self.branches = saved.branches;
+        self.digest_facts = saved.digest_facts;
         self.refresh_context_estimate();
     }
 
@@ -374,6 +448,109 @@ impl Agent {
         self.changed_files.iter()
     }
 
+    /// Model whose context window describes the next request — weak routing
+    /// is the honest denominator while active.
+    pub(crate) fn effective_model(&self) -> &str {
+        if self.weak_active
+            && let Some(model) = &self.weak_model
+        {
+            model
+        } else {
+            self.client.model()
+        }
+    }
+
+    /// Current digest facts — one line per dropped task, or a single
+    /// stage-2 summary. Persisted in the session file.
+    pub fn digest_facts(&self) -> &[String] {
+        &self.digest_facts
+    }
+
+    /// Fold a dropped turn into the rolling digest; trims oldest facts first
+    /// when the rendered digest would exceed `DIGEST_MAX_CHARS` (a single
+    /// oversized fact is truncated rather than dropped entirely).
+    pub(crate) fn push_digest_fact(&mut self, fact: String) {
+        if fact.trim().is_empty() {
+            return;
+        }
+        self.digest_facts.push(fact);
+        while context::render_digest(&self.digest_facts).chars().count() > context::DIGEST_MAX_CHARS
+        {
+            if self.digest_facts.len() <= 1 {
+                let only = self.digest_facts[0].clone();
+                let cut: String = only.chars().take(context::DIGEST_MAX_CHARS).collect();
+                self.digest_facts = vec![format!("{cut}{}", context::DIGEST_TRUNCATED)];
+                break;
+            }
+            self.digest_facts.remove(0); // oldest task loses its record first
+        }
+    }
+
+    /// Drop the oldest complete user turn, folding it into the rolling digest
+    /// first. Same guards as `drop_oldest_turn` (whole turns only, in-flight
+    /// turn never dropped).
+    pub(crate) fn drop_oldest_turn_digestible(&mut self) -> bool {
+        let Some((start, end)) = context::oldest_turn_range(&self.api_history) else {
+            return false;
+        };
+        let fact = context::turn_digest_fact(&self.api_history[start..end]);
+        self.api_history.drain(start..end);
+        self.push_digest_fact(fact);
+        true
+    }
+
+    /// Stage-2 summary job from the current digest state.
+    pub(crate) fn summary_job(&self, focus: Option<String>) -> SummaryJob {
+        SummaryJob {
+            focus,
+            digest: context::render_digest(&self.digest_facts),
+            changed_files: self.changed_files.iter().cloned().collect(),
+        }
+    }
+
+    /// `/compact <focus>` — queue a focused rolling summary for the next
+    /// request. Returns `false` when there is no digest to summarize yet.
+    pub fn queue_summary(&mut self, focus: Option<String>) -> bool {
+        if self.digest_facts.is_empty() {
+            return false;
+        }
+        self.pending_summary = Some(self.summary_job(focus));
+        true
+    }
+
+    /// Consume a queued summary job (turn loop fulfills it off the lock).
+    pub(crate) fn take_pending_summary(&mut self) -> Option<SummaryJob> {
+        self.pending_summary.take()
+    }
+
+    /// Apply a generated stage-2 summary: it *replaces* the mechanical facts
+    /// it was built from (chained — later drops append after it). The turn
+    /// loop keeps the mechanical digest when the call fails.
+    pub(crate) fn apply_summary_text(&mut self, text: String) {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return; // degenerate reply — mechanical digest stays
+        }
+        let mut summary = trimmed.to_string();
+        if summary.chars().count() > context::DIGEST_MAX_CHARS {
+            let cut: String = summary.chars().take(context::DIGEST_MAX_CHARS).collect();
+            summary = format!("{cut}{}", context::DIGEST_TRUNCATED);
+        }
+        self.digest_facts = vec![summary];
+        self.refresh_context_estimate();
+    }
+
+    /// Attribution for summary-model calls: session + turn spend, but not
+    /// `last_*` step values and not `turn_calls` (a summary is not a step).
+    pub(crate) fn record_summary_usage(&mut self, usage: Option<&TokenUsage>) {
+        if let Some(u) = usage {
+            self.token_stats.session_prompt += u64::from(u.prompt_tokens.unwrap_or(0));
+            self.token_stats.session_completion += u64::from(u.completion_tokens.unwrap_or(0));
+            self.token_stats.turn_prompt += u64::from(u.prompt_tokens.unwrap_or(0));
+            self.token_stats.turn_completion += u64::from(u.completion_tokens.unwrap_or(0));
+        }
+    }
+
     pub fn push_error(&mut self, content: impl Into<String>) {
         let content = content.into();
         crate::error_log::log_error("tui", &content);
@@ -410,19 +587,18 @@ impl Agent {
         self.refresh_context_estimate();
     }
 
-    /// Model whose context window describes the next request. Weak routing
-    /// stays active across a read-only turn, so its window is the honest
-    /// denominator; once a write/exec step escalates, later requests use the
-    /// primary model. Fallback retries do not persist beyond the failed step.
+    /// Model whose context window describes the next request — weak routing
+    /// is the honest denominator while active. ACP session reporting reads
+    /// this; fallback retries do not persist beyond the failed step.
     #[cfg(feature = "acp")]
     pub(crate) fn context_window_model(&self) -> &str {
-        if self.weak_active
-            && let Some(model) = &self.weak_model
-        {
-            model
-        } else {
-            self.client.model()
-        }
+        self.effective_model()
+    }
+
+    /// `[context].auto_summary` — spend a model call on the structured rolling
+    /// summary whenever stored compaction drops whole turns.
+    pub fn set_auto_summary(&mut self, on: bool) {
+        self.auto_summary = on;
     }
 
     pub fn set_fallback_client(&mut self, client: Option<impl ModelClient + 'static>) {
@@ -600,6 +776,8 @@ impl Agent {
         self.turn_skills.clear();
         self.changed_files.clear();
         self.branches.clear();
+        self.digest_facts.clear();
+        self.pending_summary = None;
         self.context_warned_above = 0;
         self.wire_window_noted = false;
         self.refresh_context_estimate();
@@ -812,6 +990,7 @@ mod streaming_tests {
             ],
             token_stats: Default::default(),
             branches: vec![],
+            digest_facts: vec![],
         };
         agent.restore_session(saved);
         let files: Vec<&String> = agent.changed_files().collect();
@@ -889,5 +1068,74 @@ mod streaming_tests {
         assert!(agent.read_only());
         agent.finish_read_only_turn();
         assert!(agent.read_only(), "stays in plan mode when already on");
+    }
+
+    #[test]
+    fn apply_summary_replaces_facts_chains_and_caps() {
+        let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());
+        let mut agent = Agent::new(client, Arc::from(Path::new(".")), ShellPolicy::default());
+        assert!(!agent.queue_summary(None), "no digest yet — nothing to summarize");
+
+        agent.push_digest_fact("- asked: \"task a\"".into());
+        agent.apply_summary_text("## Goal\nship task a".into());
+        assert_eq!(agent.digest_facts(), &["## Goal\nship task a".to_string()]);
+
+        // Later drops append after the summary — chained by construction.
+        agent.push_digest_fact("- asked: \"task b\"".into());
+        assert_eq!(agent.digest_facts().len(), 2);
+
+        // Degenerate reply keeps the digest as-is.
+        agent.apply_summary_text("   \n".into());
+        assert_eq!(agent.digest_facts().len(), 2);
+
+        // Oversized summaries are truncated, not rejected.
+        let big = "z".repeat(crate::agent::context::DIGEST_MAX_CHARS + 100);
+        agent.apply_summary_text(big);
+        assert_eq!(agent.digest_facts().len(), 1);
+        assert!(agent.digest_facts()[0].ends_with(crate::agent::context::DIGEST_TRUNCATED));
+    }
+
+    #[test]
+    fn clear_conversation_resets_digest_and_summary() {
+        let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());
+        let mut agent = Agent::new(client, Arc::from(Path::new(".")), ShellPolicy::default());
+        agent.push_digest_fact("- asked: \"task a\"".into());
+        agent.pending_summary = Some(agent.summary_job(Some("focus".into())));
+        agent.clear_conversation();
+        assert!(agent.digest_facts().is_empty());
+        assert!(agent.pending_summary.is_none());
+    }
+
+    #[test]
+    fn restore_session_restores_digest_facts() {
+        let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());
+        let mut agent = Agent::new(client, Arc::from(Path::new(".")), ShellPolicy::default());
+        let saved = crate::session::SessionFile {
+            version: 1,
+            workdir: std::path::PathBuf::from("."),
+            api_history: vec![ApiMessage::user("u")],
+            ui_history: vec![UiMessage::with_role(UiRole::User, "u")],
+            token_stats: Default::default(),
+            branches: vec![],
+            digest_facts: vec!["## Goal\nresumed task".to_string()],
+        };
+        agent.restore_session(saved);
+        assert_eq!(agent.digest_facts(), &["## Goal\nresumed task".to_string()]);
+        // …and the restored digest reaches the wire system prompt.
+        let wire = agent.messages_for_request();
+        assert!(wire[0]
+            .text_content()
+            .unwrap()
+            .contains("earlier conversation digest"));
+    }
+
+    #[test]
+    fn effective_model_follows_weak_routing() {
+        let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "main".into());
+        let mut agent = Agent::new(client, Arc::from(Path::new(".")), ShellPolicy::default());
+        assert_eq!(agent.effective_model(), "main");
+        agent.set_weak_model(Some("weak".into()));
+        agent.weak_active = true;
+        assert_eq!(agent.effective_model(), "weak");
     }
 }

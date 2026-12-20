@@ -42,6 +42,26 @@ fn is_quota_err(err: &anyhow::Error) -> bool {
     format!("{err:#}").contains("insufficient_quota")
 }
 
+/// The provider rejected the request because the model's context window is
+/// full (HTTP 400 with a window message — never retried by transport backoff).
+/// Error bodies reach the chain as `api 400 …: <message>` on both the stream
+/// and non-stream paths, so matching the formatted chain is enough.
+/// Used for one recover-and-retry: compact, then re-ask (pi overflow parity).
+pub fn is_context_overflow(err: &anyhow::Error) -> bool {
+    const MARKERS: [&str; 8] = [
+        "context length",
+        "context_length_exceeded",
+        "maximum context",
+        "context window",
+        "too many tokens",
+        "request too large",
+        "prompt is too long",
+        "input length",
+    ];
+    let s = format!("{err:#}").to_ascii_lowercase();
+    MARKERS.iter().any(|m| s.contains(m))
+}
+
 pub trait ModelClient: Send + Sync {
     /// Model name this client was configured for (used in `[sys]` notes and
     /// request rewriting on fallback retry).
@@ -353,5 +373,28 @@ impl ModelClient for MockModel {
             on_apply(StreamApply::ReasoningDelta(r));
         }
         Box::pin(async move { reply })
+    }
+}
+
+#[cfg(test)]
+mod overflow_tests {
+    use super::is_context_overflow;
+
+    #[test]
+    fn overflow_markers_match_provider_wording() {
+        let err = anyhow::anyhow!(
+            "api 400 Bad Request: This model's maximum context length is 200000 tokens"
+        );
+        assert!(is_context_overflow(&err));
+        assert!(is_context_overflow(&anyhow::anyhow!(
+            "api 400: context_length_exceeded: too many tokens"
+        )));
+        assert!(is_context_overflow(&anyhow::anyhow!(
+            "api 400: your prompt is too long"
+        )));
+        // Other failures must not trigger compact-and-retry.
+        assert!(!is_context_overflow(&anyhow::anyhow!("connection refused")));
+        assert!(!is_context_overflow(&anyhow::anyhow!("insufficient_quota")));
+        assert!(!is_context_overflow(&anyhow::anyhow!("turn interrupted")));
     }
 }

@@ -6,6 +6,7 @@ use crate::agent::{Agent, context_usage_text};
 use crate::commands::SlashDef;
 use crate::provider::LlmClient;
 use crate::session;
+use crate::tui::app::AgentEvent;
 use crate::tui::clipboard::{copy_payload_from_markdown, set_text};
 use crate::tui::theme;
 use crate::tui::App;
@@ -36,7 +37,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("copy", "copy last reply (or last ``` fence with /copy code) to clipboard"),
     ("diff", "replay this session's file changes as expandable diff rows"),
     ("theme", "list or set TUI color theme (mocha, hc)"),
-    ("compact", "compact old tool results in API history (no model call)"),
+    ("compact", "compact old tool results in API history (no model call); /compact <focus> queues a focused rolling summary"),
     ("rewind", "drop the last n user turns into a restorable branch (/rewind [n])"),
     ("branch", "list or swap rewind branches back in (/branch [n])"),
     ("undo", "restore files edited on the last turn from .freeloop/backups"),
@@ -410,14 +411,45 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
             SlashAction::Handled
         }
         "compact" => {
-            let n = agent.compact_history();
-            if n == 0 {
-                agent.push_system("nothing to compact — tool history already short");
+            let focus = line.split_whitespace().skip(1).collect::<Vec<_>>().join(" ");
+            if focus.is_empty() {
+                let n = agent.compact_history(None);
+                if n == 0 {
+                    agent.push_system("nothing to compact — tool history already short");
+                } else {
+                    let est = agent.token_summary().estimate;
+                    agent.push_system(format!(
+                        "compacted {n} older tool result(s); ~{est} tokens in context now"
+                    ));
+                }
+            } else if agent.digest_facts.is_empty() {
+                agent.push_system("nothing to summarize — no conversation digest yet");
+            } else if let (Some(rt), Some(tx)) = (app.rt.clone(), app.ev_tx.clone()) {
+                // Immediate background generation (the `/model` fetch
+                // pattern): snapshot the job + client, send off the lock,
+                // apply via `SummaryReady`.
+                let request =
+                    crate::agent::summary_chat_request(agent.client.model(), &agent.summary_job(Some(focus)));
+                let client = agent.client.clone();
+                rt.spawn(async move {
+                    let mut on_apply = |_: crate::provider::StreamApply| {};
+                    let result = match client
+                        .send(request, &mut on_apply, tokio::sync::watch::channel(false).1)
+                        .await
+                    {
+                        Ok((m, _, u)) => Ok((m.text_content().unwrap_or_default(), u)),
+                        Err(e) => Err(format!("{e:#}")),
+                    };
+                    let _ = tx.send(AgentEvent::SummaryReady(result));
+                });
+                agent.push_system("focused rolling summary generating in the background…");
             } else {
-                let est = agent.token_summary().estimate;
-                agent.push_system(format!(
-                    "compacted {n} older tool result(s); ~{est} tokens in context now"
-                ));
+                // No event plumbing (tests) — the queued job is fulfilled by
+                // the next request's turn loop.
+                agent.pending_summary = Some(agent.summary_job(Some(focus)));
+                agent.push_system(
+                    "focused rolling summary queued — it replaces the digest with your next message",
+                );
             }
             SlashAction::Handled
         }
@@ -1224,6 +1256,24 @@ mod tests {
         }
         run_slash("/compact", &mut agent, &mut app);
         assert!(last_ui_content(&agent).contains("compacted"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn compact_focus_queues_summary_when_digest_exists() {
+        let (dir, mut app, mut agent) = fixture::build("compact-focus");
+        // No digest yet — the focus command says so and queues nothing.
+        run_slash("/compact the parser thread", &mut agent, &mut app);
+        assert!(last_ui_content(&agent).contains("nothing to summarize"));
+        assert!(agent.pending_summary.is_none());
+
+        agent.push_digest_fact("- asked: \"fix the parser\"".into());
+        // Test fixture has no runtime/event plumbing → queued-for-next-request.
+        run_slash("/compact the parser thread", &mut agent, &mut app);
+        assert!(last_ui_content(&agent).contains("focused rolling summary queued"));
+        let job = agent.pending_summary.take().expect("summary queued");
+        assert_eq!(job.focus.as_deref(), Some("the parser thread"));
+        assert!(job.digest.contains("fix the parser"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

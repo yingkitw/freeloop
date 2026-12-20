@@ -72,6 +72,10 @@ pub enum AgentEvent {
     ModelsListed(Vec<(crate::config::Provider, Result<Vec<String>, String>)>),
     /// User `!cmd` finished; body is the exit/stdout/stderr block.
     ShellDone(String),
+    /// Focused rolling summary (`/compact <focus>`) generated in the
+    /// background: summary text + its usage (attributed to session/turn
+    /// totals), or the error that kept the mechanical digest.
+    SummaryReady(Result<(String, Option<crate::chat::TokenUsage>), String>),
 }
 
 pub struct App {

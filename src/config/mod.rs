@@ -136,6 +136,9 @@ pub struct AppConfig {
     pub untrusted_project: bool,
     /// `--trust` run-scoped override — honored again by `/reload`.
     pub trust_project: bool,
+    /// `[context].auto_summary` — stage-2 LLM rolling summary on auto-drops.
+    /// Global file only (default false).
+    pub auto_summary: bool,
 }
 
 /// Startup `base_url` precedence: `--base-url` flag > file `base_url` >
@@ -198,6 +201,7 @@ impl AppConfig {
             lsp: Default::default(),
             untrusted_project: false,
             trust_project: false,
+            auto_summary: false,
         }
     }
 }
@@ -299,6 +303,12 @@ impl AppConfig {
                 .unwrap_or_default(),
             mcp: external.mcp,
             lsp: external.lsp,
+            // Global file only — a project overlay spending the user's
+            // tokens on summary calls is not a repo decision.
+            auto_summary: file
+                .as_ref()
+                .and_then(|f| f.context.as_ref())
+                .is_some_and(|c| c.auto_summary),
             untrusted_project,
             trust_project: flags.trust,
         })

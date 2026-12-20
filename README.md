@@ -104,7 +104,7 @@ The agent can **read/write/patch files** (patch tolerates minor whitespace drift
 
 **Project trust:** `<workdir>/.freeloop/config.toml` (shell policy, MCP/LSP servers, model) only applies to **trusted** workdirs — `/trust` in the TUI persists it (`[trust].dirs` in global config), `--trust` grants one run. Untrusted projects are skipped with a startup notice.
 
-**Context stays bounded:** past ~32k estimated tokens, old tool results and `tool_calls` argument bodies are stubbed automatically; past ~64k, the oldest user turns are dropped (current turn is never touched). `/compact` does the same on demand. Full policy: [`docs/context.md`](docs/context.md).
+**Context stays bounded:** budgets scale with the model's known window (wire ≈ window − 16k; unknown models keep the lean 12-turn/~48k fallback). Past the stub threshold, old tool results and `tool_calls` argument bodies are stubbed automatically; past the drop threshold, the oldest user turns are dropped (current turn never touched) — each folding into a **rolling digest** of asked/did/files that rides the wire so earlier tasks stay known. `/compact` stubs on demand; `/compact <focus>` queues a focused structured summary; `[context].auto_summary = true` summarizes automatically. A full context window recovers: one compact-and-retry instead of a dead turn. Full policy: [`docs/context.md`](docs/context.md).
 
 **Per-project config:** `<workdir>/.freeloop/config.toml` can set `model`, `fallback_model`, `weak_model`, and `[shell]` for just that repo (e.g. its own `test_command` for the heal loop). Provider, base URL, and keys are ignored there — see `config.example.toml`.
 

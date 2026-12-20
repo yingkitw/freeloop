@@ -27,12 +27,13 @@ pub(crate) const MAX_RESENT_TURNS: usize = 12;
 pub(crate) const WIRE_BUDGET_TOKENS: u32 = 48_000;
 
 /// Build the message list actually sent on the wire: lean history + one-turn
-/// expansions, then a sliding window — keep only the last `MAX_RESENT_TURNS`
-/// user turns and stay under `WIRE_BUDGET_TOKENS`. Non-destructive: callers
+/// expansions, then a sliding window — keep only the last `b.wire_turns`
+/// user turns and stay under `b.wire_tokens`. Non-destructive: callers
 /// get a trimmed copy while `api_history` keeps the full conversation.
 pub(crate) fn messages_for_api(
     history: &[ApiMessage],
     active_user_expansion: Option<&str>,
+    b: super::ContextBudgets,
 ) -> Vec<ApiMessage> {
     let last_user = history.iter().rposition(|m| m.role == ApiRole::User);
     let mut out = Vec::with_capacity(history.len());
@@ -56,8 +57,8 @@ pub(crate) fn messages_for_api(
         };
         out.push(ApiMessage::user(text));
     }
-    drop_excess_turns(&mut out, MAX_RESENT_TURNS);
-    while estimate_context_tokens(&out) > WIRE_BUDGET_TOKENS && drop_oldest_turn(&mut out) {}
+    drop_excess_turns(&mut out, b.wire_turns);
+    while estimate_context_tokens(&out) > b.wire_tokens && drop_oldest_turn(&mut out) {}
     out
 }
 
@@ -146,6 +147,28 @@ pub(crate) fn stamp_model_label(messages: &mut [ApiMessage], model: &str) {
     *text = format!("{base}{MODEL_LABEL_MARKER}{model}");
 }
 
+/// Append the rolling digest to the wire copy's system prompt (wire-only —
+/// stored history and `/rewind` never see it). Same string-content guard as
+/// [`stamp_model_label`]; the stamp then lands after the digest paragraph.
+pub(crate) fn append_digest_to_system(messages: &mut [ApiMessage], digest: &str) {
+    if digest.is_empty() {
+        return;
+    }
+    let Some(sys) = messages.first_mut() else {
+        return;
+    };
+    if sys.role != ApiRole::System {
+        return;
+    }
+    let Some(serde_json::Value::String(text)) = sys.content.as_mut() else {
+        return;
+    };
+    if text.contains(super::compact::DIGEST_HEADER) {
+        return; // never stack — digest is rebuilt fresh per request
+    }
+    *text = format!("{text}{}\n{}", super::compact::DIGEST_HEADER, digest);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,7 +188,7 @@ mod tests {
             ApiMessage::user("first\n\n[attached]\n--- @a.rs (3B) ---\nabc"),
             ApiMessage::user("second"),
         ];
-        let wire = messages_for_api(&history, Some("\n\n[skills]\nbody"));
+        let wire = messages_for_api(&history, Some("\n\n[skills]\nbody"), crate::agent::context::budgets_for_window(None));
         assert!(wire[1].text_content().unwrap().contains(LEGACY_OMIT));
         assert_eq!(wire[2].text_content().unwrap(), "second\n\n[skills]\nbody");
     }
@@ -204,7 +227,7 @@ mod tests {
             history.push(ApiMessage::tool_result(format!("t{i}"), "x", "r"));
         }
         let original_len = history.len();
-        let wire = messages_for_api(&history, None);
+        let wire = messages_for_api(&history, None, crate::agent::context::budgets_for_window(None));
         assert_eq!(user_turn_count(&wire), MAX_RESENT_TURNS);
         assert_eq!(wire[0].role, ApiRole::System);
         // Last turns survive, oldest dropped at whole-turn boundaries.
@@ -221,7 +244,7 @@ mod tests {
             history.push(ApiMessage::user("x".repeat(40_000)));
             history.push(ApiMessage::tool_result(format!("t{i}"), "x", "r"));
         }
-        let wire = messages_for_api(&history, None);
+        let wire = messages_for_api(&history, None, crate::agent::context::budgets_for_window(None));
         assert!(super::super::tokens::estimate_context_tokens(&wire) <= WIRE_BUDGET_TOKENS + 1);
         assert_eq!(wire[0].role, ApiRole::System);
         // In-flight turn is never dropped even when over budget.
@@ -235,7 +258,7 @@ mod tests {
             ApiMessage::user("u1"),
             ApiMessage::tool_result("t1", "x", "r"),
         ];
-        let wire = messages_for_api(&history, None);
+        let wire = messages_for_api(&history, None, crate::agent::context::budgets_for_window(None));
         assert_eq!(wire.len(), history.len());
     }
 
@@ -266,5 +289,31 @@ mod tests {
         wire[0].content = Some(serde_json::json!([{"type": "text", "text": "parts"}]));
         stamp_model_label(&mut wire, "m");
         assert!(wire[0].text_content().is_none() || !wire[0].text_content().unwrap().contains("model: "));
+    }
+
+    #[test]
+    fn digest_appends_to_system_and_never_stacks() {
+        let mut wire = vec![ApiMessage::system("sys"), ApiMessage::user("u")];
+        append_digest_to_system(&mut wire, "fact one");
+        let sys = wire[0].text_content().unwrap();
+        assert!(sys.contains(crate::agent::context::DIGEST_HEADER), "{sys}");
+        assert!(sys.contains("fact one"), "{sys}");
+        assert!(sys.starts_with("sys\n\n[earlier"), "header sits after the prompt");
+        // Rebuilding the wire (re-apply) must not stack headers.
+        append_digest_to_system(&mut wire, "fact one");
+        assert_eq!(wire[0].text_content().unwrap().matches(crate::agent::context::DIGEST_HEADER).count(), 1);
+        // Empty digest is a no-op.
+        let mut wire = vec![ApiMessage::system("sys")];
+        append_digest_to_system(&mut wire, "");
+        assert_eq!(wire[0].text_content().unwrap(), "sys");
+    }
+
+    #[test]
+    fn digest_skips_non_string_system_content() {
+        let mut wire = vec![ApiMessage::system("sys")];
+        wire[0].content = Some(serde_json::json!([{"type": "text", "text": "parts"}]));
+        append_digest_to_system(&mut wire, "fact");
+        // Parts-style content is left untouched — no digest injected.
+        assert!(!wire[0].text_content().unwrap().contains("fact"));
     }
 }

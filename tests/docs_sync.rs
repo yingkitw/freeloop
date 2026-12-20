@@ -172,8 +172,13 @@ fn context_doc_matches_source_constants() {
         ("src/agent/context/wire.rs", "WIRE_BUDGET_TOKENS"),
         ("src/agent/context/mod.rs", "AUTO_COMPACT_TOKENS"),
         ("src/agent/context/mod.rs", "HISTORY_HARD_CAP_TOKENS"),
+        ("src/agent/context/mod.rs", "WINDOW_RESERVE_TOKENS"),
+        ("src/agent/context/mod.rs", "DROP_SLACK_TOKENS"),
+        ("src/agent/context/mod.rs", "KEEP_RECENT_TOKENS"),
+        ("src/agent/context/mod.rs", "WINDOW_TURN_BACKSTOP"),
         ("src/agent/context/compact.rs", "TOOL_API_MAX"),
         ("src/agent/context/compact.rs", "COMPACT_KEEP_TOOLS"),
+        ("src/agent/context/compact.rs", "DIGEST_MAX_CHARS"),
     ];
     for (rel, name) in CONSTS {
         let val = const_value(&read(rel), name);

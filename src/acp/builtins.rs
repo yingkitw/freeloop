@@ -104,14 +104,25 @@ pub async fn run(b: &Builtin, args: &str, ctx: Ctx<'_>) -> Result<String> {
         "diff" => diff_text(&ctx).await?,
         "compact" => {
             let mut agent = ctx.agent.lock().await;
-            let n = agent.compact_history();
-            if n == 0 {
-                "nothing to compact — tool history already short".to_string()
+            let focus = args.trim().to_string();
+            if focus.is_empty() {
+                let n = agent.compact_history(None);
+                if n == 0 {
+                    "nothing to compact — tool history already short".to_string()
+                } else {
+                    format!(
+                        "compacted {n} older tool result(s); ~{} tokens in context now",
+                        agent.token_summary().estimate
+                    )
+                }
+            } else if agent.digest_facts.is_empty() {
+                "nothing to summarize — no conversation digest yet".to_string()
             } else {
-                format!(
-                    "compacted {n} older tool result(s); ~{} tokens in context now",
-                    agent.token_summary().estimate
-                )
+                // Uniform with the TUI: the focused summary is generated
+                // against the next prompt's turn loop (no turn consumed).
+                agent.pending_summary = Some(agent.summary_job(Some(focus)));
+                "focused rolling summary queued — it replaces the digest with your next prompt"
+                    .to_string()
             }
         }
         "undo" => {

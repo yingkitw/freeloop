@@ -32,6 +32,10 @@ pub struct SessionFile {
     /// `default` keeps v1 files loadable and old readers forward-compatible.
     #[serde(default)]
     pub branches: Vec<crate::chat::TurnBranch>,
+    /// Rolling digest of turns dropped by stored compaction — persisted so a
+    /// resumed session keeps the same task memory. `default` = v1 files.
+    #[serde(default)]
+    pub digest_facts: Vec<String>,
 }
 
 pub fn sessions_dir() -> PathBuf {
@@ -114,6 +118,7 @@ fn save_to(agent: &Agent, workdir: &Path, path: &Path) -> Result<()> {
         ui_history: conversation_ui_history(agent.export_ui_history()),
         token_stats: agent.token_summary().stats,
         branches: agent.branches().to_vec(),
+        digest_facts: agent.digest_facts().to_vec(),
     };
     let json = serde_json::to_string_pretty(&file).context("serialize session")?;
     // Temp file + same-dir rename: a crash leaves old or new, never half JSON.
@@ -297,6 +302,7 @@ mod tests {
             ui_history: vec![UiMessage::with_role(crate::chat::UiRole::User, "hi")],
             token_stats: TokenStats::default(),
             branches: vec![],
+            digest_facts: vec![],
         };
         let json = serde_json::to_string(&file).unwrap();
         let again: SessionFile = serde_json::from_str(&json).unwrap();
@@ -316,6 +322,7 @@ mod tests {
             ui_history: vec![UiMessage::with_role(UiRole::User, "hi")],
             token_stats: TokenStats::default(),
             branches: vec![],
+            digest_facts: vec![],
         }
     }
 

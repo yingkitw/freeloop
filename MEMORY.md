@@ -858,3 +858,35 @@ write policy, first match, global project overlay, deny before memory).
   fixed in `acp/v2.rs` and lock bumped via `cargo update -p`. When install
   fails but the tree builds, suspect a fresh resolve first — `cargo update -p
   <crate>` reproduces it locally.
+## Long-conversation compaction (pi deep-read, 2026-12-20)
+
+- **pi's trick is a chained summary, not a bigger window**: compaction
+  appends a `CompactionEntry` (summary + `firstKeptEntryId`) to an
+  append-only session tree — raw entries are never removed. The summary has
+  fixed sections (Goal / Progress Done-In Progress-Blocked / Key Decisions /
+  Next Steps / Critical Context) plus **cumulative** read/modified file lists
+  carried across compactions; the previous summary is input to the next one.
+  That is what keeps task N+1 aware of tasks 1..N. freeloop now mirrors this
+  with `Agent.digest_facts` + `summary_chat_request` (see `docs/context.md`).
+- **Budgets must follow the model window, not constants**: freeloop's old
+  fixed wire budget (48k est) showed a kimi-k2-0905 only ~18% of its 262k
+  window. `budgets_for_window` derives wire ≈ window − 16k and
+  `MAX_RESENT_TURNS`-style caps become backstops. Keep the constants as the
+  fallback for unknown windows — they also keep mock-based e2e deterministic.
+- **Stub what the wire drops anyway**: auto-compaction's stub threshold on a
+  known window equals the wire budget — stubbing is pure storage win with
+  zero model impact. Manual `/compact` keeps aggressive keep-6 semantics
+  (user opted in).
+- **Test determinism beats auto-magic**: stage-2 LLM summaries default off
+  (`[context].auto_summary`, global config only) so `MockModel`/mock-server
+  request indices never shift; `/compact <focus>` is the explicit path. If
+  you ever default it on, audit every captured-request test first.
+- **Overflow is recoverable, not fatal**: provider window-full messages
+  ("maximum context length", HTTP 400) reach the error chain on both stream
+  and non-stream paths — match the formatted chain (`is_context_overflow`),
+  compact to the wire budget, retry once. Recovery with nothing dropped must
+  queue nothing (no phantom summary spend).
+- **Digest = wire-only state**: the digest rides the rebuilt system prompt
+  (after the base prompt, before the model stamp), lives in the session file
+  as facts, and never touches `api_history` — same wire-only convention as
+  `stamp_model_label` (session files and `/rewind` stay stable).

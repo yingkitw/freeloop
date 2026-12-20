@@ -2,6 +2,14 @@
 
 ## Done
 
+- [x] **Round-11 Tier A+B+C — very long conversations / multi-task (2026-12-20, pi compaction deep-read)**:
+  - **Rolling digest (stage 1, always on)**: when auto-compact permanently drops a whole user turn, the turn folds into a one-line digest fact (`- asked: "…" → did: "…" (files: …)` — ask capped 200 chars, assistant snippet 150, files parsed from write-tool args). `Agent.digest_facts` persists in `SessionFile.digest_facts` (serde default — v1 files load), restored on `/resume`/`session/load`, cleared by `/clear`, injected **wire-only** into the system prompt (`append_digest_to_system` — same string-content guard as `stamp_model_label`; stamp still lands after it). Rendered digest capped `DIGEST_MAX_CHARS = 8000` chars (~2k tokens); oldest facts trim first, a single oversized fact truncates in place. Invariant extended: `repeated_auto_compact_never_grows_history` now drives fat user text so drops genuinely run and pins the digest cap.
+  - **Stage-2 structured summary (pi parity)**: pi's Goal / Progress / Key Decisions / Next Steps / Files format replaces the mechanical facts it was built from (chained — later drops append after it; never stacks). Two triggers: `/compact <focus>` (TUI: immediate background generation via the `/model` fetch pattern — `AgentEvent::SummaryReady`, degrading to queue-for-next-request when no event plumbing; ACP: uniform queue) and `[context].auto_summary = true` (global config only — a project overlay spending the user's tokens is a wallet decision; default **off**, so mocks/e2e stay deterministic). Summary usage attributed to session+turn totals, not `last_*`/`turn_calls`. Failure → mechanical digest kept + `[sys]` note.
+  - **Window-derived budgets (Tier A)**: `budgets_for_window` derives bounds from the effective request model's published window — wire ≈ window − `WINDOW_RESERVE_TOKENS = 16_000` (kimi-k2-0905: 246k vs the old fixed 48k ≈ 18% of the window), turn backstop `WINDOW_TURN_BACKSTOP = 200`, stub threshold = wire budget (stub only what the wire would drop anyway), drop threshold = wire + `DROP_SLACK_TOKENS = 48_000`, recent tool data kept by token budget `KEEP_RECENT_TOKENS = 20_000` (`ToolKeepWindow::Tokens`, pi `keepRecentTokens` parity) instead of the fixed count. Unknown/small windows fall back to the unchanged lean constants (12 / 48k / 32k / 64k / 6). `/context` shows derived-vs-fallback labels.
+  - **Overflow recovery (Tier B)**: `provider::is_context_overflow` matches window-full messages on the error chain (HTTP 400 body text reaches it on both stream and non-stream paths); the turn loop calls `recover_overflow` — stub stale tool data, drop whole turns (digest-recorded) to the wire budget — and retries **once**. Second overflow surfaces untouched; a recovery with nothing dropped queues no summary job (no phantom spend).
+  - **`compact_history` keeps keep-6 semantics** for manual `/compact` — user-initiated, aggressive is fine; only the auto path is window-aware. Skipped (lean charter, round-11 plan): session-tree entries, branch summarization on `/rewind`, extension hooks.
+  - Tests: 13 new lib units (digest facts/render/caps, keep-window walk, budget derivation, wire injection/stacking, summary replace-chain-cap, restore/clear/effective-model, overflow markers) + 3 e2e in `tests/context_budget.rs` (digest+stage-2 summary reaching the wire via captured bodies, overflow 400→compact→retry completes, default-off summaries spend nothing). 630 lib tests green; all feature combos clippy-clean; release 4,865,072 B (+17 KB, no deps).
+
 - [x] **`/review` runtime-bug focus** (2026-12-20, competitive intel round 10 Tier A — CC 2.1.353 parity): `REVIEW_PROMPT` (src/commands.rs) now steers the review to "bugs that show up when the code runs — correctness, security, state and error handling", explicitly skipping compiler/type-checker/linter-visible findings (clippy already gates the loop — review output shouldn't duplicate it) and demoting maintainability notes unless they hide a real bug. One-line prompt change, no tests pinned the old wording, no doc drift (SPEC/README describe `/review` structurally). Round-10 audit companion finding: queued-input-after-interrupt (CC 2.1.353 bug class) verified already correct — `events.rs` drains queued lines back into the composer on `Interrupted` so stopped work is never auto-restarted.
 
 - [x] **Dependency/footprint/speed optimization pass (2026-12-20)** — release **5,305,552 → 4,848,336 B (−457 KB)** with no feature loss, faster clean builds (no C toolchain), and smaller idle footprint:
@@ -483,6 +491,90 @@ pi 1.10.0 remains latest (covered round 9).
 - Queued-input-after-interrupt (CC bug class): verified freeloop drains the
   queue into the composer on interrupt — the exact CC fix, already shipped.
 
+## Competitive intelligence round 11 (2026-12-20 — pi compaction deep-read: very long conversations / multiple tasks)
+
+Source: pi 1.10.0 docs — compaction.md (read in full), sessions.md.
+Question: how does pi keep one session useful across many sequential
+tasks, and what does freeloop lack for the same scenario?
+
+pi's mechanisms (doc-verified):
+1. **Compaction is a view, not a deletion** — a `CompactionEntry`
+   (summary, `firstKeptEntryId`, `tokensBefore`) is appended to the
+   append-only session tree; raw entries are never removed; wire context
+   = summary + entries from the kept boundary. freeloop's stored
+   compaction permanently drops (only /rewind TurnBranches keep tails).
+2. **LLM-generated structured summary** — Goal / Constraints &
+   Preferences / Progress (Done·In Progress·Blocked) / Key Decisions /
+   Next Steps / Critical Context + cumulative `<read-files>` /
+   `<modified-files>` lists carried across compactions. This is what
+   lets task N+1 know what tasks 1..N did and touched.
+3. **Chained summaries** — previous summary passed into the next summary
+   request; a single over-budget user-message span gets two summaries
+   merged (split-span). Cuts only at user-message boundaries; tool
+   results truncated to 2000 chars in the serialization; thinking
+   omitted.
+4. **Window-derived thresholds** — trigger at context > window − 16k
+   reserve, keep 20k recent, per-model overrides (1M model compacts at
+   ~600k).
+5. **Overflow recovery** — provider context-overflow error or early
+   `stopReason: length` → one compact-and-retry attempt.
+6. Branch summarization on /tree switch; summary-request usage recorded
+   into session totals; cache-writes disabled for one-off summary calls.
+
+freeloop deltas: wire 12 turns / 48k est and stored 32k stub / 64k drop
+are **fixed constants** though `model_context_window` is known and
+shown in the header — on kimi-k2-0905 (262k) the model never sees more
+than ~18% of its window; compaction is mechanical only (stubs tell the
+model *that* data existed, not *what it concluded*); no overflow
+recover-then-retry.
+
+| freeloop gap | tier |
+|---|---|
+| No semantic memory across compactions — dropped turns carry no digest | A |
+| Fixed budgets ignore the known window | A |
+| No overflow compact-and-retry — long conversation dies on first window error | B |
+| `/compact` takes no focus instructions | C |
+| No branch summary on /rewind (TurnBranch already preserves tails) | skip (lean) |
+
+### Tier A design — rolling task summary + window-derived budgets
+
+1. **Rolling summary** — `SessionFile.summary` (`#[serde(default)]`),
+   regenerated when the hard-cap path is about to drop turns:
+   serialize dropped spans (tool results already ≤ TOOL_API_MAX,
+   thinking never persisted), pass the previous summary, append
+   `changed_files` (already tracked in `record_tool_outcome` and
+   rebuilt on restore — pi's cumulative modified-files list for free),
+   prompt pi's section format. Inject **wire-only** after the system
+   prompt (the `stamp_model_label` convention — api_history stays
+   stable, /rewind unaffected). Stage 1 = mechanical zero-LLM digest
+   (one line per dropped user ask + files touched); stage 2 = LLM
+   summary, failing open to stage 1.
+2. **Window-derived budgets** — when `config::model_context_window` is
+   Some: auto-compact ≈ window − 16k, hard cap ≈ window − 20k, wire
+   budget ≈ window − 16k with `MAX_RESENT_TURNS` demoted to a backstop
+   (e.g. 200). Current constants remain the fallback for unknown
+   models. /context shows derived vs fallback.
+3. **Invariants to extend** — `repeated_auto_compact_never_grows_history`
+   also pins: summary regen replaces (never stacks), wire summary
+   injection never mutates api_history.
+
+### Tier B design — overflow recovery
+
+On a context-overflow error class or terminal `stop_reason: length`
+without tool calls → `auto_compact_context` once + retry the request via
+the `fetch_model_message` fallback-retry machinery (already re-stamps
+the model label; `close_orphaned_tool_calls` already runs per request).
+One attempt, then surface the error.
+
+### Tier C — `/compact <instructions>` focus arg (with stage-2 summaries)
+
+Not adopted (lean charter): session-tree entries (parentId/checkpoint
+economy), extension compaction hooks, share/bug-report surface,
+per-model override validation machinery, branch summarization.
+
+Cost note: one summary request per compaction event (rare — only when
+spans actually drop); summary prompts are one-off so no prompt-cache
+engineering applies (goose round-10 note).
 
 ## Scorecard (2026-12-07, rev 10 — loop + CLI audit)
 

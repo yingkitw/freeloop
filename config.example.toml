@@ -103,3 +103,13 @@ workdir = "."               # agent file/shell scope
 
 # [trust]
 # dirs = ["/path/to/repo"]  # canonical workdir paths allowed a project overlay
+# ──────────────────────────────────────────────────────────────
+# Context budgets scale with the model's known window automatically
+# (wire ≈ window − 16k; unknown models keep the lean 12-turn / ~48k
+# fallback) — see docs/context.md.
+
+# [context]
+# Spend a model call on a structured rolling summary whenever auto-compact
+# drops whole user turns. Default false — the mechanical digest (one line
+# per dropped task: asked / did / files) always runs with no model call.
+# auto_summary = true

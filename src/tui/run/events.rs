@@ -133,6 +133,20 @@ pub(crate) fn handle_agent_event(
             agent.blocking_lock().push_system(text);
             true
         }
+        AgentEvent::SummaryReady(result) => {
+            let mut g = agent.blocking_lock();
+            match result {
+                Ok((text, usage)) => {
+                    g.apply_summary_text(text);
+                    g.record_summary_usage(usage.as_ref());
+                    g.push_system("rolling summary updated from the focused digest");
+                }
+                Err(e) => g.push_system(format!(
+                    "context summary failed — mechanical digest kept ({e})"
+                )),
+            }
+            true
+        }
     }
 }
 
