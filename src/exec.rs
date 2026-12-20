@@ -265,7 +265,7 @@ pub fn run_prompt_blocking(
     approve_shell: bool,
     output_schema: Option<String>,
 ) -> Result<()> {
-    let rt = tokio::runtime::Runtime::new()?;
+    let rt = crate::agent_runtime()?;
     rt.block_on(run_prompt(cfg, prompt, json, jsonl, approve_shell, output_schema))?;
     Ok(())
 }

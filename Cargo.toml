@@ -36,7 +36,12 @@ agent-client-protocol = { version = "5", default-features = false, features = ["
 anyhow = "1"
 crossterm = "0.29"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
+# `rustls-no-provider` + direct `rustls`(ring) dep: avoids reqwest's default
+# `__rustls-aws-lc-rs` (C/C++ aws-lc-sys build — slower to build, bigger binary).
+# The provider still must be installed once per process before any reqwest
+# Client is built — see `provider::http::ensure_tls_provider`.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 similar = "2"

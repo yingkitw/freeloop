@@ -27,7 +27,9 @@ mod schemas;
 pub use backup::restore_from_backup;
 pub use background::BackgroundCleanup;
 pub(crate) use background::{command_for_approval, read_only_operation as background_read_only_operation};
-pub(crate) use preview::{PreviewContent, WritePreview, preview_write_call};
+pub(crate) use preview::{WritePreview, preview_write_call};
+#[cfg(test)]
+pub(crate) use preview::PreviewContent;
 pub(crate) use glob_pattern::glob_matches;
 pub use shell::RunCommandArgs;
 pub use shell_policy::ShellPolicy;

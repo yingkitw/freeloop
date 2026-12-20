@@ -5,13 +5,13 @@ A minimal terminal coding agent inspired by pi / opencode. Single Rust binary, O
 ## Install
 
 ```bash
-# Full binary (default: TUI + ACP v1/v2 + syntect) — ~5.3 MB
+# Full binary (default: TUI + ACP v1/v2 + syntect) — ~4.8 MB
 cargo install --path .
 
-# TUI + syntect without ACP — ~4.5 MB
+# TUI + syntect without ACP — ~4.0 MB
 cargo install --path . --no-default-features --features syntect
 
-# Smallest TUI (~3.2 MB, plain code fences)
+# Smallest TUI (~2.7 MB, plain code fences)
 cargo install --path . --no-default-features
 ```
 
@@ -159,7 +159,7 @@ Compared against Claude Code, Codex CLI, OpenCode, and pi (rounds 1–9, latest 
 
 | Area | freeloop | CC | Codex | OpenCode | pi |
 |---|---|---|---|---|---|
-| Stack / footprint | Rust, ~5.3M bin, 12 deps | Node/TS | Rust | TS/Bun + Go TUI | TS |
+| Stack / footprint | Rust, ~4.8M bin, 13 deps | Node/TS | Rust | TS/Bun + Go TUI | TS |
 | Providers | GLM/Kimi/MiniMax + any OpenAI-compat | Anthropic | OpenAI | 75+ | multi |
 | Tools | 17, all bounded | ~15 | shell+patch | ~12 + LSP | 8 + ext |
 | Web fetch | ✅ | ✅ | ✅ | ✅ | ext |

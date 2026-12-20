@@ -32,6 +32,20 @@ use anyhow::Result;
 use crate::cli::{Command, ImportSource};
 use crate::config::AppConfig;
 
+/// Shared async runtime for all entry points (TUI, ACP, headless exec).
+///
+/// Two worker threads are enough: one agent turn is in flight at a time and
+/// blocking work (shell commands, file tools) goes through `spawn_blocking`'s
+/// separate pool. Capping workers keeps startup and idle RSS flat on many-core
+/// machines instead of spawning `num_cpus` threads.
+pub fn agent_runtime() -> Result<tokio::runtime::Runtime> {
+    Ok(tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_name("freeloop")
+        .enable_all()
+        .build()?)
+}
+
 pub fn run() -> Result<()> {
     let _background_cleanup = tools::BackgroundCleanup;
     let cli = cli::Cli::parse();
@@ -42,7 +56,7 @@ pub fn run() -> Result<()> {
                 #[cfg(feature = "acp")]
                 {
                     let cfg = AppConfig::load(&cli.model, cli.auto_migrate)?;
-                    let rt = tokio::runtime::Runtime::new()?;
+                    let rt = agent_runtime()?;
                     rt.block_on(acp::serve(cfg, protocol))
                         .map_err(|e| anyhow::anyhow!("{e}"))
                 }

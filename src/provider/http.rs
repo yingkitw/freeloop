@@ -23,9 +23,30 @@ pub fn build_http_client() -> reqwest::Client {
     http_client_builder().build().expect("reqwest client")
 }
 
+/// Install the ring provider as the process-wide rustls default.
+///
+/// reqwest's `rustls-no-provider` feature deliberately leaves provider
+/// selection to the app: `CryptoProvider::get_default()` is `None` until
+/// someone calls `install_default()`, and reqwest panics at client-build time
+/// otherwise. `Once` + ignored error = idempotent, race-safe.
+pub(crate) fn ensure_tls_provider() {
+    use std::sync::Once;
+    static INSTALL: Once = Once::new();
+    INSTALL.call_once(|| {
+        // `ring::default_provider` is deprecated only because ring lacks
+        // post-quantum key exchange (X25519MLKEM768 — aws-lc-rs only).
+        // Classical X25519 is standard on every provider endpoint we target,
+        // and ring keeps the binary ~450 KB smaller with no C toolchain.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let _ = provider.install_default();
+    });
+}
+
 /// Shared base (timeouts) — callers needing custom policies (`web_fetch`'s
 /// redirect deny-list) add them on top.
 pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
+    ensure_tls_provider();
     reqwest::Client::builder()
         .timeout(Duration::from_secs(120))
         .connect_timeout(Duration::from_secs(30))
@@ -232,6 +253,25 @@ pub(crate) fn api_error_message(body: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Manual TLS-provider smoke check (network required — never runs in CI):
+    /// `cargo test --release -- --ignored live_tls_handshake`
+    /// Pins that the rustls provider swap (ring via `rustls-no-provider`) still
+    /// completes a real HTTPS handshake through `build_http_client()`.
+    #[tokio::test]
+    #[ignore = "live network"]
+    async fn live_tls_handshake() {
+        let client = build_http_client();
+        let resp = client
+            .get("https://example.com")
+            .header("user-agent", "freeloop-tls-check")
+            .send()
+            .await
+            .expect("HTTPS request through provider TLS stack");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = resp.text().await.unwrap();
+        assert!(body.contains("Example Domain"), "unexpected body");
+    }
 
     #[test]
     fn retriable_codes() {

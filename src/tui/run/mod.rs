@@ -16,7 +16,6 @@ use crate::tui::{MOUSE_OFF, MOUSE_ON, title_escape};
 use crossterm::ExecutableCommand;
 use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
-use tokio::runtime::Runtime;
 use tokio::sync::{mpsc, watch};
 
 use crate::agent::Agent;
@@ -47,7 +46,7 @@ fn pump_queued(
 
 /// Sync TUI loop on the main thread; Tokio is only used on a background runtime for LLM calls.
 pub fn run(cfg: AppConfig) -> Result<()> {
-    let rt = Runtime::new()?;
+    let rt = crate::agent_runtime()?;
 
     let workdir: Arc<Path> = Arc::from(cfg.workdir.as_path());
     let mut agent_inner = Agent::from_config(&cfg, Arc::clone(&workdir));

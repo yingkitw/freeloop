@@ -2,6 +2,12 @@
 
 ## Done
 
+- [x] **Dependency/footprint/speed optimization pass (2026-12-20)** — release **5,305,552 → 4,848,336 B (−457 KB)** with no feature loss, faster clean builds (no C toolchain), and smaller idle footprint:
+  - **TLS stack: aws-lc-rs → ring**. reqwest 0.13's `rustls` feature hard-wires the aws-lc-rs provider (C/C++ `aws-lc-sys` + cmake build chain). Switched to `rustls-no-provider` + a direct `rustls`(ring) dep and added `provider::http::ensure_tls_provider` — the one-funnel `Once` install of ring as the process default (reqwest panics at client-build time otherwise: rustls's feature-flag auto-selection only covers its own internal paths, not reqwest's explicit `get_default()` check; 123 tests failed until the install landed, which is the regression signal to remember). −14 lockfile crates (aws-lc-sys, cmake, combine, dunce, fs_extra, jobserver, pkg-config, quinn×3, …), no C toolchain needed to build. `ring::default_provider` deprecation = post-quantum KEX only (aws-lc-rs exclusive); classical X25519 is fine for GLM/Kimi/MiniMax — documented `#[allow]`. Pinned by a live-network `#[ignore]` test: `cargo test --release --lib -- --ignored live_tls_handshake` (real HTTPS round-trip through `build_http_client`).
+  - **Profile validated, not changed**: fat LTO + CGU 1 beats thin LTO + CGU 16 on BOTH axes for this dep set — 4,848,336 B vs 7,492,272 B and faster (deps stay bitcode-only; single whole-program codegen pass does cross-crate DCE). `opt-level = "s"` costs +1.2 MB over "z". The 2026-11 size-tuning conclusions re-confirmed with numbers; recorded in MEMORY.md so they're not re-litigated.
+  - **Runtime: 2 named worker threads** (`agent_runtime()` in lib.rs, shared by TUI/ACP/exec entry points) instead of `num_cpus` workers — one turn is in flight at a time and blocking tools use `spawn_blocking`'s separate pool; keeps startup and idle RSS flat on many-core machines. `rt-multi-thread` remains load-bearing (the TUI's `rt.spawn` turn loop runs on runtime workers while the main thread draws).
+  - Test-hygiene: `PreviewContent` re-export `#[cfg(test)]`-gated (warning-free non-test builds). Variant sizes re-measured for docs: full 4,848,336 B / TUI+syntect 4,048,544 B / minimal 2,739,216 B. 613 lib tests + all integration suites green; clippy zero across default/acp-v2/no-default `--all-targets`; live TLS check green.
+
 - [x] **Formal invariant #10 — `stamp_model_label` (2026-12-18)**: the wire model label's algebra pinned in `src/verify/properties.rs` — **idempotent projection**: `stamp(stamp(x, m1), m2) == stamp(x, m2)` for non-empty `m2` (arbitrary unicode strings, including marker-containing model names and label-embedded bases — the adversarial inputs that would expose stacked labels). Plus: marker-free model appends exactly one marker after the untouched base; empty model is the identity. Chose proptest over a BMC proof deliberately: the 9-char marker makes exhaustive adversarial domains infeasible at meaningful string lengths (`docs/verify.md` #10 documents the choice). This is the differentiator-class check the verify/ layer exists for — the newest pure helper got its invariant the same session it shipped. Widened `agent::context` and `context::wire` to `pub(crate)` (visibility needed by verify/; no behavior change).
 - [x] **Coverage pass 5 (2026-12-18): 80.8% → 81.1%, found a real UI bug.** llvm-cov sweep surfaced the zero-hit functions; targeted tests added where the uncovered code was testable logic (not OS/process boundaries — `tui/run/mod.rs` at 23% is the `run()` TTY loop itself, structurally out of scope):
   - **Latent UI bug fixed** (`tui/ui/chrome.rs::draw_input`): the shell-approval banner's `… +N more` overflow summary was generated as row 4 of a 3-row block — **never visible** to the user; a 5-command step showed 3 commands with no summary. Fix: reserve the last visible row for the summary (2 commands + summary when >3). Found precisely because the branch *ran* (covered) but the pixels never did — a render-assert TestBackend test is the only kind that catches this. Test: `draw_input_summarizes_shell_approval_over_three_lines` (asserts `+3 more` visible, 5th command absent). SPEC batched-approval wording corrected to match.
@@ -480,3 +486,21 @@ files (project config overlay, todos.json, `.git`/HEAD label) — same
 bounded-reads class, agent-own-state-in-workdir refinement recorded in
 MEMORY.md. **Weakest next:** none at 5; backlog clear — next cycle is
 research (step 8) or user-directed work.
+
+## Scorecard (2026-12-20, rev 12 — dependency/footprint/speed pass)
+
+| Dimension | Score | Evidence |
+|---|---:|---|
+| Correctness & coverage | 5 | 613 lib + integration tests green (full + minimal feature sets); live TLS handshake test (ignored-in-CI) green |
+| Agent reliability | 5 | TLS provider swap pinned by live HTTPS round-trip + full mock-server suites unchanged |
+| UX (TUI) | 5 | Unchanged; startup ~55 ms warm |
+| Maintainability | 5 | clippy zero across default / acp-v2 / no-default `--all-targets`; runtime helper deduplicates 3 construction sites |
+| Docs alignment | 5 | README/ARCHITECTURE sizes re-measured; MEMORY records the provider-swap trap + profile measurements |
+| Footprint | 5 | 13 direct deps; release 4,848,336 B (~4.8 MB, was 5,305,552); −14 lockfile crates; no C toolchain |
+| Token efficiency | 5 | Unchanged |
+
+**Audit findings fixed (step 6):** none — this was a footprint/build pass.
+**Weakest next:** ACP is ~1.9 MB of the binary (agent-client-protocol-schema
+subtree); an in-tree minimal ACP implementation is the one remaining big cut —
+deliberately deferred (large rewrite vs. frozen-charter value; revisit only if
+footprint pressure returns).
