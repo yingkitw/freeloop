@@ -725,3 +725,28 @@ round 11), Claude Code 2.1.353 (unchanged since round 10), opencode v2.6.6
 
 **Audit findings fixed:** none beyond the pass itself — the two uncovered-logic pockets (grep fallback, ACP built-in arms) were the batch's own gaps.
 **Weakest next:** none — remaining sub-70% modules are integration-covered by design or OS boundaries. The loop is converged; next cycle starts from fresh competitive intel or a new user goal.
+
+## Round 13 — auto-continue on step-cap stops (2026-12-20, user-reported)
+
+- **The report**: "auto continue the conversation if something stop in
+  between … typically happen when show [err] stopped after tool steps" — a
+  turn exhausting the tool-step cap (16) mid-task died with an error row even
+  though the model was making progress; long multi-task sessions (the exact
+  scenario rounds 11–12 improved) stop dead.
+- **Fix**: `run_user_turn_shared_inner` restructured — the step loop is
+  `run_turn_steps` returning `StepOutcome::{Done, StepCap}`; on StepCap the
+  turn is closed (`finish_user_turn_api`), a `[sys]` note announces
+  `auto-continue n/3 — step cap hit; continuing the task`, and a canned
+  continuation user turn (`(auto-continue n/3) You hit the tool-step limit …
+  Continue exactly where you stopped.`) re-enters the loop. Bounded at
+  **3 continuations**; Esc still cancels immediately (the inner loop
+  re-checks cancel each step); steering/summary jobs flow into continuation
+  turns for free.
+- **Config**: `auto_continue = true` default (global file only — resilience
+  defaults are not project-toggleable, same reasoning as
+  `[context].auto_summary` global-only). Off ⇒ the old hard stop verbatim.
+- Tests: `tests/auto_continue.rs` — 3 e2e on a live mock (auto-continue
+  finishes the task and the recorded request carries the continuation turn;
+  hard stop when disabled verbatim; continuation budget exhausts to the hard
+  stop after `auto-continue 3/3`). 716 tests green; AGENTS.md test tree,
+  SPEC/README/config.example updated.

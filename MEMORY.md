@@ -914,3 +914,22 @@ write policy, first match, global project overlay, deny before memory).
 - Unresolvable tags stay literal — writing docs about redaction still works.
 - The substitution count is noted in the tool result summary, so the model
   knows its write was adjusted.
+## Step-cap auto-continue (2026-12-20, user-reported)
+
+- **"Stopped after N tool steps" is not an error state**: the model was
+  making progress — freeloop treated the cap as fatal and long multi-task
+  sessions died mid-task (the exact scenario the rolling digest serves).
+  Auto-continue closes the turn and re-enters with a canned continuation
+  user turn (max 3), bounded and cancel-aware.
+- **Extracted the step loop into `run_turn_steps` → `StepOutcome::{Done,
+  StepCap}`** — the outer wrapper owns continuation semantics; the inner
+  loop stays unaware. `begin_user_turn` is the correct re-entry machinery
+  (resets weak routing, turn stats, expansion state — a real new turn).
+- **Resilience knobs default ON are safe when the behavior is visible and
+  bounded** (3 × `[sys]` notes); the config kill-switch (`auto_continue`,
+  global-only) exists for users who want the cap as a hard stop. Global-only
+  reasoning: a repo file must not decide loop resilience.
+- Integration-test fixture note: the canned-response FIFO must cover the
+  full continuation ladder (4×16 steps) — `serve_bodies_then_hang` parks
+  the turn if the logic misfires, which fails the test visibly instead of
+  silently.

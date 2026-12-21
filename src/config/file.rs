@@ -24,6 +24,10 @@ pub(crate) struct FileConfig {
     /// Reasoning effort sent verbatim as `reasoning_effort` on each request
     /// (`low`/`medium`/`high`/provider-specific). None = field omitted.
     pub thinking: Option<String>,
+    /// Auto-continue a turn that exhausts the tool-step cap with a bounded
+    /// continuation turn. Global file only — a repo file must not decide how
+    /// resilient the agent loop is. Default true.
+    pub auto_continue: Option<bool>,
     pub shell: Option<FileShell>,
     pub skills: Option<FileSkills>,
     pub tui: Option<FileTui>,

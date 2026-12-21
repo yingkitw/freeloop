@@ -139,6 +139,9 @@ pub struct AppConfig {
     /// `[context].auto_summary` — stage-2 LLM rolling summary on auto-drops.
     /// Global file only (default false).
     pub auto_summary: bool,
+    /// `auto_continue` — auto-continue a step-capped turn. Global file only
+    /// (default true).
+    pub auto_continue: bool,
 }
 
 /// Startup `base_url` precedence: `--base-url` flag > file `base_url` >
@@ -202,6 +205,7 @@ impl AppConfig {
             untrusted_project: false,
             trust_project: false,
             auto_summary: false,
+            auto_continue: true,
         }
     }
 }
@@ -309,6 +313,12 @@ impl AppConfig {
                 .as_ref()
                 .and_then(|f| f.context.as_ref())
                 .is_some_and(|c| c.auto_summary),
+            // Global file only — resilience defaults shouldn't be
+            // project-toggleable.
+            auto_continue: file
+                .as_ref()
+                .and_then(|f| f.auto_continue)
+                .unwrap_or(true),
             untrusted_project,
             trust_project: flags.trust,
         })

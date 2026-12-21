@@ -113,3 +113,11 @@ workdir = "."               # agent file/shell scope
 # drops whole user turns. Default false — the mechanical digest (one line
 # per dropped task: asked / did / files) always runs with no model call.
 # auto_summary = true
+
+# ──────────────────────────────────────────────────────────────
+# Auto-continue a turn that exhausts the tool-step cap (16) mid-task:
+# instead of stopping with "[err] Stopped after 16 tool steps", the turn is
+# closed and re-entered with a continuation turn — up to 3 times. Cancel
+# still stops everything immediately. Default true.
+# Global file only.
+# auto_continue = false

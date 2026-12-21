@@ -125,6 +125,9 @@ pub struct Agent {
     /// `[context].auto_summary` — spend a model call to replace the mechanical
     /// digest with a structured summary whenever drops occur. Default off.
     pub(crate) auto_summary: bool,
+    /// Auto-continue on step-cap exhaustion — re-enter the turn with a
+    /// continuation user turn (bounded). Default on.
+    pub(crate) auto_continue: bool,
 }
 
 /// Pending stage-2 rolling-summary request: the current mechanical digest,
@@ -236,6 +239,7 @@ impl Agent {
             digest_facts: Vec::new(),
             pending_summary: None,
             auto_summary: false,
+            auto_continue: true,
         };
         agent.refresh_context_estimate();
         agent
@@ -260,6 +264,7 @@ impl Agent {
         agent.set_weak_model(cfg.weak_model.clone());
         agent.thinking = cfg.thinking.clone();
         agent.set_auto_summary(cfg.auto_summary);
+        agent.auto_continue = cfg.auto_continue;
         agent.set_format_command(cfg.format_command.clone());
         agent.write_policy = cfg.write_policy.clone();
         if cfg.read_only {
@@ -599,6 +604,12 @@ impl Agent {
     /// summary whenever stored compaction drops whole turns.
     pub fn set_auto_summary(&mut self, on: bool) {
         self.auto_summary = on;
+    }
+
+    /// Auto-continue a step-capped turn with a bounded continuation turn.
+    /// Default on.
+    pub fn set_auto_continue(&mut self, on: bool) {
+        self.auto_continue = on;
     }
 
     pub fn set_fallback_client(&mut self, client: Option<impl ModelClient + 'static>) {

@@ -16,6 +16,21 @@ use super::helpers::{
 };
 use super::{Agent, ObserveEvent};
 
+/// Tool steps per user turn before the step cap (`run_turn_steps` → StepCap).
+/// With `[context]`-style auto-continue on (default), a StepCap is not an
+/// error: the turn is closed and re-entered with a continuation turn up to
+/// `MAX_AUTO_CONTINUES` times, so long multi-task sessions finish instead of
+/// dying mid-task.
+const MAX_AUTO_CONTINUES: u32 = 3;
+
+/// What one run of the step loop produced.
+enum StepOutcome {
+    /// The model replied with text — the turn finished normally.
+    Done(String),
+    /// `MAX_TOOL_STEPS` exhausted while the model was still calling tools.
+    StepCap,
+}
+
 impl Agent {
     fn begin_user_turn(&mut self, user_text: String) {
         self.heal_ran = 0;
@@ -146,6 +161,55 @@ impl Agent {
             g.begin_user_turn(user_text);
         }
 
+        // Auto-continue: a turn that exhausts the tool-step cap mid-task is
+        // not an error — the model was making progress. Close the turn and
+        // re-enter with a continuation user turn (bounded by budget + config;
+        // cancel-aware because the inner loop re-checks `cancel` each step).
+        for continuation in 0..=MAX_AUTO_CONTINUES {
+            match Self::run_turn_steps(&agent, &mut on, cancel.clone(), ui_tx, ask_tx, steer)
+                .await?
+            {
+                StepOutcome::Done(reply) => return Ok(reply),
+                StepOutcome::StepCap => {
+                    let enabled = agent.lock().await.auto_continue;
+                    if !enabled || continuation >= MAX_AUTO_CONTINUES {
+                        let msg = format!("Stopped after {MAX_TOOL_STEPS} tool steps.");
+                        let mut g = agent.lock().await;
+                        g.push_error(msg.clone());
+                        g.finish_user_turn_api();
+                        return Ok(msg);
+                    }
+                    {
+                        let mut g = agent.lock().await;
+                        g.finish_user_turn_api();
+                        g.push_system(format!(
+                            "auto-continue {}/{MAX_AUTO_CONTINUES} — step cap hit; continuing the task",
+                            continuation + 1
+                        ));
+                        g.begin_user_turn(Self::continuation_prompt(continuation + 1));
+                    }
+                }
+            }
+        }
+        unreachable!("continuation loop returns or continues the budget")
+    }
+
+    /// The canned user message that re-enters a step-capped turn.
+    fn continuation_prompt(n: u32) -> String {
+        format!(
+            "(auto-continue {n}/{MAX_AUTO_CONTINUES}) You hit the tool-step limit while \
+             working on the task. Continue exactly where you stopped."
+        )
+    }
+
+    async fn run_turn_steps(
+        agent: &Arc<tokio::sync::Mutex<Self>>,
+        mut on: impl FnMut(ObserveEvent<'_>) + Send,
+        cancel: watch::Receiver<bool>,
+        ui_tx: Option<&mpsc::UnboundedSender<AgentEvent>>,
+        ask_tx: Option<&mpsc::UnboundedSender<AgentEvent>>,
+        steer: Option<&Arc<std::sync::Mutex<std::collections::VecDeque<String>>>>,
+    ) -> Result<StepOutcome> {
         for _step in 0..MAX_TOOL_STEPS {
             if *cancel.borrow() {
                 anyhow::bail!(crate::provider::INTERRUPTED);
@@ -276,7 +340,7 @@ impl Agent {
             if calls.is_empty() {
                 let mut g = agent.lock().await;
                 g.after_model_response(usage.as_ref(), finish_reason.as_deref());
-                return Ok(g.finish_text_turn(message));
+                return Ok(StepOutcome::Done(g.finish_text_turn(message)));
             }
 
             {
@@ -289,7 +353,7 @@ impl Agent {
             // heal commands must not freeze the UI.
             for (call, write_gate) in calls.iter().zip(&write_gates) {
                 execute_one_tool_shared(
-                    &agent,
+                    agent,
                     &workdir,
                     &shell_policy,
                     &call.function.name,
@@ -308,11 +372,7 @@ impl Agent {
             agent.lock().await.refresh_context_estimate();
         }
 
-        let msg = format!("Stopped after {MAX_TOOL_STEPS} tool steps.");
-        let mut g = agent.lock().await;
-        g.push_error(msg.clone());
-        g.finish_user_turn_api();
-        Ok(msg)
+        Ok(StepOutcome::StepCap)
     }
 
 
