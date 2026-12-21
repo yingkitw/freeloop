@@ -200,6 +200,105 @@ async fn glm_insufficient_balance_is_not_retried() {
 }
 
 #[tokio::test]
+async fn zai_coding_plan_key_retries_on_coding_host() {
+    // A GLM Coding Plan key 429s on the pay-as-you-go host with code 1113
+    // `Insufficient balance or no resource package` for EVERY model — the
+    // account is funded, the host is wrong. Verified live against Z.AI:
+    // `/api/paas/v4` → 429/1113, `/api/coding/paas/v4` → 200. The request is
+    // retried once on the coding host instead of surfacing a bogus top-up
+    // prompt. The mock answers request 2 as if it were the coding host (it
+    // ignores paths), so a 200 here proves the fallback ran and won.
+    let responses = vec![
+        http_resp(
+            "429 Too Many Requests",
+            "",
+            r#"{"error":{"code":"1113","message":"Insufficient balance or no resource package. Please recharge."}}"#,
+        ),
+        http_resp(
+            "200 OK",
+            "content-type: text/event-stream\r\n",
+            &sse_text("ok"),
+        ),
+    ];
+    let (url, recorded) = serve_raw(responses);
+    // The rewrite keys off the Z.AI path segment, so the mock base carries it.
+    let base = format!("{url}/api/paas/v4");
+    let client = LlmClient::new(base, "k".into(), "m".into());
+    let (_tx, rx) = watch::channel(false);
+    let mut noop = |_a: StreamApply| {};
+    client
+        .send(request(), &mut noop, rx)
+        .await
+        .expect("coding-plan fallback must succeed");
+    assert_eq!(
+        recorded.lock().unwrap().len(),
+        2,
+        "exactly one retry on the coding host"
+    );
+}
+
+#[tokio::test]
+async fn zai_billing_failure_names_both_hosts_when_coding_also_refuses() {
+    // Both products refused: the error must say so, because the provider
+    // wording alone reads as "your account is empty" to a funded plan user.
+    let body = r#"{"error":{"code":"1113","message":"Insufficient balance or no resource package. Please recharge."}}"#;
+    let responses = vec![
+        http_resp("429 Too Many Requests", "", body),
+        http_resp("429 Too Many Requests", "", body),
+    ];
+    let (url, recorded) = serve_raw(responses);
+    let client = LlmClient::new(format!("{url}/api/paas/v4"), "k".into(), "m".into());
+    let (_tx, rx) = watch::channel(false);
+    let mut noop = |_a: StreamApply| {};
+    let err = client
+        .send(request(), &mut noop, rx)
+        .await
+        .expect_err("both hosts refused → billing error");
+    let text = format!("{err:#}");
+    assert!(text.contains("billing exhausted"), "{text}");
+    assert!(text.contains("Coding Plan hosts"), "{text}");
+    assert!(text.contains("no resource package"), "{text}");
+    assert_eq!(recorded.lock().unwrap().len(), 2, "one retry, then stop");
+}
+
+#[tokio::test]
+async fn coding_host_is_memoized_for_the_process() {
+    // Once the coding host has answered 2xx, later turns must go straight
+    // there instead of re-paying the 429 on the configured paas URL every
+    // turn. Three served responses: (429, 200) for turn 1 — the discovery —
+    // and one more 200 that turn 2 uses directly.
+    let body = r#"{"error":{"code":"1113","message":"Insufficient balance or no resource package. Please recharge."}}"#;
+    let responses = vec![
+        http_resp("429 Too Many Requests", "", body),
+        http_resp(
+            "200 OK",
+            "content-type: text/event-stream\r\n",
+            &sse_text("one"),
+        ),
+        http_resp(
+            "200 OK",
+            "content-type: text/event-stream\r\n",
+            &sse_text("two"),
+        ),
+    ];
+    let (url, recorded) = serve_raw(responses);
+    let client = LlmClient::new(format!("{url}/api/paas/v4"), "k".into(), "m".into());
+    let (_tx, rx) = watch::channel(false);
+    let mut noop = |_a: StreamApply| {};
+    client.send(request(), &mut noop, rx.clone()).await.unwrap();
+    assert_eq!(recorded.lock().unwrap().len(), 2, "turn 1 discovers the host");
+    client
+        .send(request(), &mut noop, rx)
+        .await
+        .expect("turn 2 must use the memoized coding host");
+    assert_eq!(
+        recorded.lock().unwrap().len(),
+        3,
+        "turn 2 must skip the 429 and hit the coding host directly"
+    );
+}
+
+#[tokio::test]
 async fn cancel_interrupts_retry_sleep() {
     // 429 + Retry-After: 30 — the capped sleep must not outlive cancel.
     let responses = vec![http_resp(

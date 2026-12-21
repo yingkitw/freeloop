@@ -676,6 +676,20 @@ mod tests {
     }
 
     #[test]
+    fn glm_5_family_gets_a_window_derived_budget() {
+        // Regression (2026-12-21): `glm-5.3-flash` was absent from the table,
+        // so it got the 48k lean fallback and compacted ~20x earlier than the
+        // model's real 1M window required. Tie the table to the budget so a
+        // missing entry can't come back as silently degraded token efficiency.
+        let window = crate::config::model_context_window("glm-5.3-flash");
+        assert_eq!(window, Some(1_048_576));
+        let b = super::budgets_for_window(window);
+        assert_eq!(b.wire_tokens, 1_048_576 - super::WINDOW_RESERVE_TOKENS);
+        assert_eq!(b.wire_turns, super::WINDOW_TURN_BACKSTOP);
+        assert_ne!(b, super::budgets_for_window(None), "must not use the fallback");
+    }
+
+    #[test]
     fn auto_compact_drops_turns_into_digest() {
         let mut a = agent(); // unknown model → fallback budgets (drop ≥ 64k est)
         // Fat *user* text — stubbing cannot shrink it, so whole-turn drops

@@ -78,24 +78,48 @@ impl Provider {
     }
 }
 
-/// Published context-window size for a model name (prefix match, most-specific
-/// first). `None` for unknown models — callers then show tokens without a %.
-/// Numbers are provider-documented limits, not measured values.
+/// Published context-window size for a model name (longest-prefix match).
+/// `None` for unknown models — callers then show tokens without a %. Numbers
+/// are provider-documented limits, not measured values.
+///
+/// Longest-prefix, not first-match: `glm-5.3-flash` also starts with `glm-5`
+/// and `glm-5.3`, so table order must never be able to silently resolve a
+/// variant to its family's smaller window.
 pub fn model_context_window(model: &str) -> Option<u32> {
     let m = model.to_ascii_lowercase();
+    // GLM numbers verified against docs.z.ai model pages (2026-12-21):
+    // GLM-5.4/5.3/5.3-Flash/FlashX/5.2 = 1M, GLM-5/5.1/4.7/4.6 = 200K,
+    // GLM-4.5 family = 128K. `glm-5-turbo` has no published page — it falls
+    // through to the `glm-5` (200K) prefix, which can only under-use a window,
+    // never overrun one.
     const TABLE: &[(&str, u32)] = &[
         ("kimi-k2-0905", 262_144),
         ("kimi-k2", 131_072),
         ("moonshot-v1-128k", 131_072),
         ("moonshot-v1-32k", 32_768),
         ("moonshot-v1-8k", 8_192),
+        ("glm-5.4", 1_048_576),
+        ("glm-5.3-flashx-legal", 1_048_576),
+        ("glm-5.3-flashx", 1_048_576),
+        ("glm-5.3-flash", 1_048_576),
+        ("glm-5.3", 1_048_576),
+        ("glm-5.2", 1_048_576),
+        ("glm-5.1", 204_800),
+        ("glm-5", 204_800),
+        ("glm-4.7", 204_800),
         ("glm-4.6", 204_800),
         ("glm-4.5", 131_072),
         ("glm-4", 131_072),
         ("minimax-m2", 204_800),
         ("minimax-m1", 1_048_576),
     ];
-    TABLE.iter().find(|(p, _)| m.starts_with(p)).map(|(_, w)| *w)
+    // Longest matching prefix wins — `glm-5.3-flash` must not resolve to
+    // `glm-5`. Equal-length distinct prefixes can't both match one string.
+    TABLE
+        .iter()
+        .filter(|(p, _)| m.starts_with(p))
+        .max_by_key(|(p, _)| p.len())
+        .map(|(_, w)| *w)
 }
 
 #[derive(Clone, Debug)]
@@ -406,6 +430,32 @@ mod tests {
         assert_eq!(super::model_context_window("kimi-k2-0711"), Some(131_072));
         assert_eq!(super::model_context_window("MiniMax-M2.1"), Some(204_800));
         assert_eq!(super::model_context_window("some-other-model"), None);
+    }
+
+    #[test]
+    fn context_window_glm_5_family_uses_the_longest_prefix() {
+        // Verified against docs.z.ai model pages (2026-12-21). The 5.x line
+        // splits 1M / 200K, and every variant also starts with `glm-5` — a
+        // first-match table would hand `glm-5.3-flash` its family's 200K and
+        // silently compact ~5x too early. This is why the lookup is
+        // longest-prefix rather than most-specific-first ordering.
+        assert_eq!(super::model_context_window("glm-5.3-flash"), Some(1_048_576));
+        assert_eq!(super::model_context_window("glm-5.3-flashx"), Some(1_048_576));
+        assert_eq!(
+            super::model_context_window("glm-5.3-flashx-legal"),
+            Some(1_048_576)
+        );
+        assert_eq!(super::model_context_window("glm-5.3"), Some(1_048_576));
+        assert_eq!(super::model_context_window("glm-5.4"), Some(1_048_576));
+        assert_eq!(super::model_context_window("glm-5.2"), Some(1_048_576));
+        assert_eq!(super::model_context_window("glm-5.1"), Some(204_800));
+        assert_eq!(super::model_context_window("glm-5"), Some(204_800));
+        assert_eq!(super::model_context_window("glm-4.7"), Some(204_800));
+        // Unpublished variant falls back to the family prefix (under-use is
+        // safe; over-running a window is not).
+        assert_eq!(super::model_context_window("glm-5-turbo"), Some(204_800));
+        // Case-insensitive, like the rest of the table.
+        assert_eq!(super::model_context_window("GLM-5.3-Flash"), Some(1_048_576));
     }
 
     use super::*;

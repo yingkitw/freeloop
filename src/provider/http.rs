@@ -81,6 +81,78 @@ pub(crate) fn billing_exhausted(body: &str) -> bool {
         || b.contains("余额不足")
 }
 
+/// Z.AI sells two OpenAI-compatible products that share one key family but
+/// live on different hosts: pay-as-you-go (`/api/paas/v4`) and the GLM Coding
+/// Plan (`/api/coding/paas/v4`). A Coding Plan key authenticates fine on both,
+/// yet the pay-as-you-go host rejects **every** request with 429 / code 1113
+/// `Insufficient balance or no resource package` — wording that reads like an
+/// empty account even though the plan is funded. Verified live: the same key
+/// 429s on `glm-4.6` *and* `glm-5.3`/`glm-5.3-flash` at `/api/paas/v4` while
+/// `/api/coding/paas/v4` answers 200, so a model-name theory is wrong — it is
+/// purely the host. The request is therefore worth one attempt on the coding
+/// host before we call it a real billing failure.
+///
+/// Scoped by path suffix, not host: `/api/paas/v4` is Z.AI/Zhipu's versioned
+/// product path (the CN host `open.bigmodel.cn` shares it and exposes the same
+/// coding twin). A wrong guess is harmless — the rewritten response is only
+/// accepted on 2xx, so a nonexistent coding path just falls through to the
+/// original billing diagnosis.
+const ZAI_PAAS_PATH: &str = "/api/paas/v4";
+
+fn coding_plan_retry_url(url: &str) -> Option<String> {
+    let at = url.find(ZAI_PAAS_PATH)?;
+    let rest = &url[at + ZAI_PAAS_PATH.len()..];
+    Some(format!("{}/api/coding/paas/v4{rest}", &url[..at]))
+}
+
+/// Coding hosts that already answered 2xx for a given pay-as-you-go URL.
+/// Without this a coding-plan user whose config still names the paas host
+/// pays one wasted 429 + retry on EVERY turn; memoized per process (keyed by
+/// the full request URL, so two providers can't interfere) the cost is one
+/// per session. Populated only after a real 2xx — never from a guess.
+static CODING_HOSTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+    std::sync::OnceLock::new();
+
+fn remember_coding_host(url: &str, alt: &str) {
+    CODING_HOSTS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(url.to_string(), alt.to_string());
+}
+
+fn known_coding_host(url: &str) -> Option<String> {
+    CODING_HOSTS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(url)
+        .cloned()
+}
+
+/// Single JSON POST, abortable by the turn's cancel flag. `send()` waits on
+/// connect + response headers — the one phase with no other cancel check (the
+/// stream loop only polls per-chunk), so a hung endpoint would otherwise park
+/// the turn for the full 120s client timeout.
+async fn send_json<T: serde::Serialize + ?Sized>(
+    client: &reqwest::Client,
+    url: &str,
+    headers: HeaderMap,
+    body: &T,
+    cancel: Option<&tokio::sync::watch::Receiver<bool>>,
+) -> Result<reqwest::Response> {
+    match cancel {
+        Some(rx) => {
+            let mut rx = rx.clone();
+            tokio::select! {
+                res = client.post(url).headers(headers).json(body).send() => Ok(res?),
+                _ = cancel_wakeup(&mut rx) => anyhow::bail!(crate::provider::INTERRUPTED),
+            }
+        }
+        None => Ok(client.post(url).headers(headers).json(body).send().await?),
+    }
+}
+
 pub fn retriable_error(err: &reqwest::Error) -> bool {
     err.is_timeout() || err.is_connect() || err.is_request() || err.is_body()
 }
@@ -148,23 +220,13 @@ pub async fn post_json_with_retry<T: serde::Serialize + ?Sized>(
     let max_attempts = opts.max_attempts.max(1);
     let mut delay = Duration::from_millis(opts.initial_delay_ms);
     let mut last_err: Option<anyhow::Error> = None;
+    // A previously discovered Coding Plan host wins over the configured paas
+    // URL — this is what keeps the fallback to one wasted request per session.
+    let target = known_coding_host(url);
+    let url = target.as_deref().unwrap_or(url);
 
     for attempt in 0..max_attempts {
-        // `send()` waits on connect + response headers — the one phase with no
-        // other cancel check (the stream loop only polls per-chunk). A hung
-        // endpoint would park the turn for the full 120s client timeout.
-        let sent = match cancel {
-            Some(rx) => {
-                let mut rx = rx.clone();
-                tokio::select! {
-                    res = client.post(url).headers(headers.clone()).json(body).send() => res,
-                    _ = cancel_wakeup(&mut rx) => {
-                        anyhow::bail!(crate::provider::INTERRUPTED)
-                    }
-                }
-            }
-            None => client.post(url).headers(headers.clone()).json(body).send().await,
-        };
+        let sent = send_json(client, url, headers.clone(), body, cancel).await;
         match sent {
             Ok(resp) => {
                 let status = resp.status();
@@ -174,28 +236,56 @@ pub async fn post_json_with_retry<T: serde::Serialize + ?Sized>(
                 }
                 // Provider hint wins over our exponential guess.
                 let wait = retry_after_delay(&resp).map_or(delay, |hint| delay.max(hint));
-                let body = error_body_capped(resp).await;
-                if billing_exhausted(&body) {
+                let err_body = error_body_capped(resp).await;
+                if billing_exhausted(&err_body) {
+                    // Coding-Plan-vs-pay-as-you-go host mismatch is by far the
+                    // most common cause on Z.AI — retry the same request once
+                    // on the coding host before trusting the balance wording.
+                    let mut tried_coding = false;
+                    if let Some(alt) = coding_plan_retry_url(url) {
+                        tried_coding = true;
+                        match send_json(client, &alt, headers.clone(), body, cancel).await {
+                            Ok(r) if r.status().is_success() => {
+                                remember_coding_host(url, &alt);
+                                return Ok(r);
+                            }
+                            // Interrupt must not be swallowed into a billing error.
+                            Err(e) if crate::provider::is_interrupted(&e) => return Err(e),
+                            // Both hosts refused (or the coding host is
+                            // unreachable): keep the provider's own diagnosis.
+                            _ => {}
+                        }
+                    }
                     // Name the cause and keep the provider's own message —
                     // a new billing wording still lands in the transcript
                     // where the user can act on it (top up / switch model).
-                    let msg = api_error_message(&body).unwrap_or_else(|| body.trim().to_string());
+                    let msg = api_error_message(&err_body)
+                        .unwrap_or_else(|| err_body.trim().to_string());
                     let msg: String = msg.chars().take(200).collect();
+                    let both = if tried_coding {
+                        " (tried both the pay-as-you-go and GLM Coding Plan hosts)"
+                    } else {
+                        ""
+                    };
                     return Err(anyhow::anyhow!(
-                        "provider quota/billing exhausted (insufficient balance) — {msg}"
+                        "provider quota/billing exhausted (insufficient balance){both} — {msg}"
                     ));
                 }
                 interruptible_sleep(wait, cancel).await?;
                 delay = delay.saturating_mul(2);
             }
             Err(e) => {
-                if retriable_error(&e) && attempt + 1 < max_attempts {
+                // `send_json` erases the concrete error into `anyhow::Error`;
+                // transport retryability needs the `reqwest::Error` back.
+                let transport = e.downcast_ref::<reqwest::Error>();
+                let retriable = transport.is_some_and(retriable_error);
+                if retriable && attempt + 1 < max_attempts {
                     interruptible_sleep(delay, cancel).await?;
                     delay = delay.saturating_mul(2);
-                    last_err = Some(e.into());
+                    last_err = Some(e);
                     continue;
                 }
-                return Err(e.into());
+                return Err(e);
             }
         }
     }
@@ -292,6 +382,34 @@ mod tests {
         assert!(retriable_status(StatusCode::TOO_MANY_REQUESTS));
         assert!(retriable_status(StatusCode::BAD_GATEWAY));
         assert!(!retriable_status(StatusCode::BAD_REQUEST));
+    }
+
+    #[test]
+    fn coding_plan_retry_url_rewrites_only_the_zai_paas_host() {
+        // The live 429/1113 host → its Coding Plan twin, path suffix kept.
+        assert_eq!(
+            coding_plan_retry_url("https://api.z.ai/api/paas/v4/chat/completions").as_deref(),
+            Some("https://api.z.ai/api/coding/paas/v4/chat/completions")
+        );
+        // Already on the coding host — do not nest `/api/coding/` twice.
+        assert_eq!(
+            coding_plan_retry_url("https://api.z.ai/api/coding/paas/v4/chat/completions"),
+            None
+        );
+        // Non-Z.AI products must not be rewritten — no `/api/paas/v4` suffix.
+        assert_eq!(
+            coding_plan_retry_url("https://api.moonshot.cn/v1/chat/completions"),
+            None
+        );
+        // CN host shares the platform path; a wrong guess is dropped because
+        // the rewritten response is only accepted on 2xx.
+        assert_eq!(
+            coding_plan_retry_url("https://open.bigmodel.cn/api/paas/v4/chat/completions")
+                .as_deref(),
+            Some("https://open.bigmodel.cn/api/coding/paas/v4/chat/completions")
+        );
+        // Unsuffixed base (custom gateway path) has nothing to rewrite.
+        assert_eq!(coding_plan_retry_url("https://api.z.ai/v4/chat/completions"), None);
     }
 
     #[test]

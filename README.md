@@ -58,8 +58,15 @@ freeloop --trust
 # same as: freeloop tui --provider kimi
 
 # GLM
+# Pay-as-you-go keys: default host https://api.z.ai/api/paas/v4
 export ZAI_API_KEY=...
 freeloop --provider glm --model glm-4.6
+
+# GLM Coding Plan keys live on a different host. freeloop retries there
+# automatically when the pay-as-you-go host answers "insufficient balance",
+# but pin it to skip the wasted request every session:
+#   [endpoints]
+#   glm = "https://api.z.ai/api/coding/paas/v4"
 
 # MiniMax
 export MINIMAX_API_KEY=...
