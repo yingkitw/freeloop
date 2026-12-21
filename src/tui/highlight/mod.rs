@@ -164,6 +164,38 @@ mod tests {
         assert!(joined.contains("        return"), "indent lost: {joined:?}");
     }
 
+    #[cfg(feature = "syntect")]
+    #[test]
+    fn code_fence_is_syntax_highlighted_end_to_end() {
+        // Contract: fenced code inside an agent message renders with
+        // syntect fg colors through the full markdown path (not just the
+        // inner `highlight_code` unit) — regressed areas to watch: the
+        // fence-header split, `wrap_code_lines` style preservation, and
+        // the `full` default feature wiring the engine in.
+        let src = "```rust\nfn main() { let x = 1; }\n```";
+        let lines = render_message_body(src, 80, Style::default());
+        let colored = lines
+            .iter()
+            .any(|l| l.spans.iter().any(|s| s.style.fg.is_some() && s.content.contains("fn")));
+        assert!(colored, "`fn` inside a rust fence lost its syntect fg color");
+        // Wide glyphs / wrapping must not strip style either.
+        let wrapped = render_message_body(src, 12, Style::default());
+        let wrapped_colored = wrapped
+            .iter()
+            .any(|l| l.spans.iter().any(|s| s.style.fg.is_some() && s.content.contains("fn")));
+        assert!(wrapped_colored, "narrow-width wrap dropped the code highlight");
+    }
+
+    #[test]
+    fn unfenced_lang_falls_back_to_plain_theme_color() {
+        let lines = render_message_body("```\nplain text\n```", 80, Style::default());
+        let joined: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect();
+        assert!(joined.contains("plain text"));
+    }
+
     #[test]
     fn long_code_line_hard_wraps_without_losing_chars() {
         let src = "        ".repeat(8) + &"x".repeat(100);
