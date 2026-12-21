@@ -704,3 +704,18 @@ round 11), Claude Code 2.1.353 (unchanged since round 10), opencode v2.6.6
   a redacted read) + **preview==execution parity test** (the approval diff is
   the resolved content — the audit round's only remaining gap). Verify asserts
   updated to the tagged shape (#5 proptest, marker-length proof covers `+tag`).
+
+## Scorecard (2026-12-20, rev 14 — round 12 + coverage pass 6)
+
+| Dimension | Score | Evidence |
+|---|---:|---|
+| Correctness & coverage | 5 | 712 tests green; grep.rs 67→93%, builtins 48→64%; preview==execution parity pinned for the redaction path |
+| Agent reliability | 5 | Redaction write-back round-trips e2e; patches from redacted reads now apply |
+| UX (TUI) | 5 | Redaction tags visible in read output; write results note restored placeholders |
+| Maintainability | 5 | One span-matcher (`secret_spans`) feeds redact + untag; `grep_fallback` seam; clippy zero on all feature configs |
+| Docs alignment | 5 | SPEC redaction bullet + docs/verify #5 describe the tagged scheme; MEMORY harvested |
+| Footprint | 5 | 12 direct deps unchanged; release 4,865,104 B |
+| Token efficiency | 5 | Unchanged from rev 13 (window-derived budgets; digest capped ~2k tokens) |
+
+**Audit findings fixed:** none beyond the pass itself — the two uncovered-logic pockets (grep fallback, ACP built-in arms) were the batch's own gaps.
+**Weakest next:** none — remaining sub-70% modules are integration-covered by design or OS boundaries. The loop is converged; next cycle starts from fresh competitive intel or a new user goal.
