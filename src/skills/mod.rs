@@ -634,6 +634,28 @@ mod tests {
     }
 
     #[test]
+    fn harvested_global_skills_parse_with_real_discovery() {
+        // Verifies the session-harvested skills installed under
+        // ~/.config/freeloop/skills parse with the runtime parser (id, trigger,
+        // non-empty body). Skips quietly on machines without them.
+        for (dir, id, trigger) in [
+            ("redaction-safe-edits", "redaction-safe-edits", "redacted"),
+            ("long-session-compaction", "long-session-compaction", "compaction"),
+            ("approval-semantics", "approval-semantics", "approval"),
+        ] {
+            let dir = crate::paths::freeloop_config_dir().join("skills").join(dir);
+            let Ok(text) = std::fs::read_to_string(dir.join("SKILL.md")) else {
+                continue; // not installed on this machine
+            };
+            let (name, description, trigger_parsed, body) = parse_skill_md(&text);
+            assert_eq!(slug_id(&name), id, "{id}: name slug mismatch");
+            assert_eq!(trigger_parsed.as_deref(), Some(trigger), "{id}: trigger");
+            assert!(!description.is_empty(), "{id}: description required");
+            assert!(body.len() > 200, "{id}: body too thin");
+        }
+    }
+
+    #[test]
     fn slug_id_normalizes_names() {
         assert_eq!(slug_id("My Cool/Skill"), "my-cool-skill");
         // Trailing dashes trimmed; leading dashes pass through literally.
