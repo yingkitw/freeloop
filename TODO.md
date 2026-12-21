@@ -750,3 +750,22 @@ round 11), Claude Code 2.1.353 (unchanged since round 10), opencode v2.6.6
   hard stop when disabled verbatim; continuation budget exhausts to the hard
   stop after `auto-continue 3/3`). 716 tests green; AGENTS.md test tree,
   SPEC/README/config.example updated.
+
+## Round 14 — shell stream visualization (2026-12-20, user request)
+
+- **"Appropriate visualization for the stdout section"**: `run_command` results
+  (`exit=N` / `--- stdout ---` / `--- stderr ---`) rendered as one flat block
+  — success/failure and the two streams were indistinguishable at a glance.
+- **Fix**: `render_shell_streams` (`highlight/mod.rs`) — a display-only state
+  machine over the result body: `exit=0` in the palette's `diff_add`
+  (success green) vs `theme::error()` for non-zero; `--- stdout ---` as a
+  muted-italic section label; stderr lines in the error color (the classic
+  two-terminal distinction); truncation notes muted. Literal text preserved
+  (copy fidelity) and the model-facing tool result untouched — the detector
+  (`is_shell_stream_body`) requires the exact `exit=N` head, so other tools'
+  output quoting the marker mid-text never restyles. Wired at
+  `render_result_body` (transcript.rs) before the read_file/highlight branch.
+- Tests: 5 highlight units (detection, exit badge colors, stderr tint,
+  muted truncation notes, non-shell passthrough) + transcript-level test
+  (non-zero exit error-colored, stderr tinted, literal labels preserved).
+  722 tests green; clippy zero.

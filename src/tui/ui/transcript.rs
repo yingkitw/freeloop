@@ -10,8 +10,8 @@ use crate::agent::Agent;
 use crate::chat::{UiMessage, UiRole};
 use crate::tui::app::{App, RunState};
 use crate::tui::highlight::{
-    collapse_diff_preview, render_file_result_body, render_message_body, render_pre_body,
-    render_system_body, render_unified_diff,
+    collapse_diff_preview, is_shell_stream_body, render_file_result_body, render_message_body,
+    render_pre_body, render_shell_streams, render_system_body, render_unified_diff,
 };
 use crate::tui::theme;
 
@@ -302,6 +302,9 @@ fn render_result_body(tc: &crate::chat::ToolCallUi, body: &str, width: usize) ->
     if body.trim_start().starts_with("error") {
         return render_pre_body(body, width, style);
     }
+    if is_shell_stream_body(body) {
+        return render_shell_streams(body, width);
+    }
     match file_result_lang(tc) {
         Some(lang) => render_file_result_body(body, &lang, width),
         None => render_pre_body(body, width, style),
@@ -509,5 +512,30 @@ mod tests {
         };
         let lines = render_result_body(&shell, "# not a heading | literal", 80);
         assert_eq!(lines.len(), 1, "shell output must not reflow as markdown");
+    }
+
+    #[test]
+    fn result_body_visualizes_shell_streams() {
+        let tc = crate::chat::ToolCallUi {
+            name: "run_command".into(),
+            arguments: r#"{"command":"cargo test"}"#.into(),
+        };
+        let body = "exit=1\n--- stdout ---\ncompiled\n--- stderr ---\nwarning: x\n";
+        let lines = render_result_body(&tc, body, 80);
+        let exit_line = &lines[0];
+        assert_eq!(exit_line.spans[0].content, "exit=1");
+        assert_eq!(
+            exit_line.spans[0].style.fg,
+            Some(theme::active().error),
+            "non-zero exit is error-colored"
+        );
+        let stderr_hit = lines
+            .iter()
+            .any(|l| l.spans[0].content == "warning: x"
+                && l.spans[0].style.fg == Some(theme::active().error));
+        assert!(stderr_hit, "stderr lines render in the error color");
+        // Literal text preserved — the model's view and the transcript copy match.
+        let joined: Vec<&str> = lines.iter().map(|l| l.spans[0].content.as_ref()).collect();
+        assert!(joined.contains(&"--- stdout ---"));
     }
 }

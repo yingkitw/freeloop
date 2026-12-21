@@ -7,7 +7,8 @@ mod mermaid;
 mod syntect;
 mod wrap;
 
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
+use crate::tui::theme;
 use ratatui::text::Line;
 
 /// Render message body as ratatui lines (Markdown + highlighted fenced code).
@@ -39,6 +40,60 @@ pub fn render_pre_body(content: &str, width: usize, base: Style) -> Vec<Line<'st
         .collect();
     let lines = wrap::wrap_code_lines(lines, width);
     strip_trailing_blank_lines(lines)
+}
+
+/// `run_command` result shape detector: `exit=N` on the first line plus a
+/// literal `--- stdout ---` section marker. Only the exact shell-tool head
+/// triggers the stream visualization — other tools' output that happens to
+/// quote the marker mid-text never starts a body with `exit=`.
+pub fn is_shell_stream_body(content: &str) -> bool {
+    let first = content.lines().next().unwrap_or("");
+    first.starts_with("exit=")
+        && first[5..].chars().all(|c| c.is_ascii_digit())
+        && content.contains("\n--- stdout ---\n")
+}
+
+/// Visualize shell streams in the transcript: `exit=0` renders green on
+/// success and red on failure, `--- stdout ---` stays a muted-italic section
+/// label, and stderr lines take the error color — the classic two-terminal
+/// distinction. Literal text is preserved (copy fidelity) and the
+/// model-facing tool result is untouched; this is display-only styling.
+pub fn render_shell_streams(content: &str, width: usize) -> Vec<Line<'static>> {
+    let mut out: Vec<Line<'static>> = Vec::new();
+    let mut exit_done = false;
+    let mut in_stderr = false;
+    for line in content.trim_end().split('\n') {
+        if !exit_done && line.starts_with("exit=") {
+            exit_done = true;
+            let code = line[5..].parse::<i32>().unwrap_or(-1);
+            let style = if code == 0 {
+                Style::default().fg(theme::active().diff_add)
+            } else {
+                theme::error()
+            };
+            out.push(span_line(line, style));
+        } else if line == "--- stdout ---" {
+            in_stderr = false;
+            out.push(span_line(line, theme::body_muted().add_modifier(Modifier::ITALIC)));
+        } else if line == "--- stderr ---" {
+            in_stderr = true;
+            out.push(span_line(line, theme::error().add_modifier(Modifier::ITALIC)));
+        } else if line.starts_with('[') && line.ends_with(']') && line.contains("truncated") {
+            out.push(span_line(line, theme::body_muted()));
+        } else if in_stderr {
+            out.push(span_line(line, theme::error()));
+        } else {
+            out.push(span_line(line, theme::body()));
+        }
+    }
+    let lines = wrap::wrap_code_lines(out, width);
+    strip_trailing_blank_lines(lines)
+}
+
+/// One styled line on the span (not the line-level style) so wrapping keeps
+/// the style per chunk and tests can inspect `spans[0].style` directly.
+fn span_line(text: &str, style: Style) -> Line<'static> {
+    Line::from(vec![ratatui::text::Span::styled(text.to_string(), style)])
 }
 
 /// File-reading tool results are source text — syntax-highlight with the
@@ -234,5 +289,92 @@ mod tests {
         });
         assert!(bold, "expected bold span");
         assert!(link, "expected link-colored span");
+    }
+}
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    #[test]
+    fn shell_stream_shape_detection() {
+        let body = "exit=0\n--- stdout ---\nhello\n--- stderr ---\nwarn";
+        assert!(is_shell_stream_body(body));
+        assert!(is_shell_stream_body("exit=0\n--- stdout ---\n"));
+        // Not a shell body: wrong head, no marker, or marker only mid-text.
+        assert!(!is_shell_stream_body("error: command denied"));
+        assert!(!is_shell_stream_body("plain output\nno markers"));
+        assert!(!is_shell_stream_body(
+            "read this file\n--- stdout ---\nxyz"
+        ));
+    }
+
+    #[test]
+    fn exit_badge_success_is_green_failure_is_red() {
+        let ok = render_shell_streams("exit=0\n--- stdout ---\nhi", 80);
+        assert_eq!(ok[0].spans[0].content, "exit=0");
+        assert_eq!(
+            ok[0].spans[0].style.fg,
+            Some(theme::active().diff_add),
+            "exit=0 takes the success color"
+        );
+        let failed = render_shell_streams("exit=2\n--- stdout ---\n", 80);
+        assert_eq!(
+            failed[0].spans[0].style.fg,
+            Some(theme::active().error),
+            "non-zero exit is error-colored"
+        );
+    }
+
+    #[test]
+    fn stderr_lines_take_error_color_stdout_stays_body() {
+        let lines = render_shell_streams(
+            "exit=0\n--- stdout ---\nplain out\n--- stderr ---\nerr line\n",
+            80,
+        );
+        let mut saw_stdout_body = false;
+        let mut saw_stderr_body = false;
+        for l in &lines {
+            let c: &str = &l.spans[0].content;
+            let fg = l.spans[0].style.fg;
+            match c {
+                "plain out" => {
+                    saw_stdout_body = true;
+                    assert_eq!(fg, Some(theme::active().text));
+                }
+                "err line" => {
+                    saw_stderr_body = true;
+                    assert_eq!(fg, Some(theme::active().error));
+                }
+                "--- stdout ---" => {
+                    assert_eq!(fg, Some(theme::active().muted));
+                }
+                "--- stderr ---" => {
+                    assert_eq!(fg, Some(theme::active().error));
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_stdout_body && saw_stderr_body);
+    }
+
+    #[test]
+    fn truncation_notes_render_muted() {
+        let lines = render_shell_streams(
+            "exit=0\n--- stdout ---\nx\n[stdout truncated at 65536 bytes]\n",
+            80,
+        );
+        let found = lines
+            .iter()
+            .any(|l| l.spans[0].content.contains("truncated")
+                && l.spans[0].style.fg == Some(theme::active().muted));
+        assert!(found);
+    }
+
+    #[test]
+    fn unstyled_passthrough_when_no_streams() {
+        // A body without the shell head must not be restyled — read_file
+        // results go through their own path; this only guards the detector.
+        assert!(!is_shell_stream_body("fn main() {}\n"));
+        assert!(!is_shell_stream_body("exit soon\n--- stdout ---\n"));
     }
 }
