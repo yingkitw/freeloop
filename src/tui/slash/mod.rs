@@ -13,7 +13,9 @@ use crate::tui::App;
 use crate::tui::info::{context_details, provider_name};
 
 mod model;
-pub(crate) use model::{format_model_list, model_choices_from};
+pub(crate) use model::{
+    format_model_filter_hint, format_model_list, model_choices_from, model_filter_matches,
+};
 use model::{resolve_model_args, start_model_fetch};
 
 /// Built-in TUI commands (leading `/`); never sent to the model.
@@ -939,7 +941,7 @@ mod tests {
         // Fixture model is "m" on provider Kimi → current marker on row 3.
         assert!(text.contains("3. m · kimi  ← current"), "text: {text}");
         assert!(text.contains("minimax: no key"), "text: {text}");
-        assert!(text.contains("/model <n>"), "text: {text}");
+        assert!(text.contains("/model <n|name>"), "text: {text}");
         let choices = model_choices_from(&entries);
         assert_eq!(choices.len(), 3);
         assert_eq!(choices[2].1, "m");

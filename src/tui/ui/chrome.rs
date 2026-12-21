@@ -291,6 +291,18 @@ pub fn draw_status(frame: &mut Frame, area: Rect, app: &App, agent: &Agent) {
             mention
         } else if let Some(skill) = skill_hint(&app.input, &app.skill_catalog) {
             skill
+        } else if app.pending_model_pick {
+            // Live model filter: typed text narrows the fetched list (the
+            // numbers shown are the original list pick indices).
+            if let Some(model) =
+                crate::tui::slash::format_model_filter_hint(&app.input, &app.model_choices, w)
+            {
+                model
+            } else if w >= 72 {
+                "model: type a number or part of a name · /help · q quit".into()
+            } else {
+                "model: type a number or part of a name".into()
+            }
         } else if !app.input.is_empty() {
             if w >= 40 {
                 "Enter send · Esc clear · Ctrl+U clear".into()
@@ -304,7 +316,7 @@ pub fn draw_status(frame: &mut Frame, area: Rect, app: &App, agent: &Agent) {
                 format!("↑{} scrolled · End latest", app.scroll)
             }
         } else if w >= 72 {
-            "↑↓ scroll · click/o tool detail · /help · q quit".into()
+            "↑↓ scroll · click/Ctrl+O tool detail · /help · q quit".into()
         } else if w >= 40 {
             "↑↓ scroll · /help · q quit".into()
         } else {

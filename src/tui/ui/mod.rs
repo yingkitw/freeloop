@@ -95,7 +95,7 @@ mod tests {
 
     use crate::agent::Agent;
     use crate::chat::{FileDiffUi, UiMessage, UiRole};
-    use crate::config::AppConfig;
+    use crate::config::{AppConfig, Provider};
     use crate::provider::LlmClient;
     use crate::tools::ShellPolicy;
     use crate::tui::App;
@@ -337,6 +337,34 @@ mod tests {
         agent.set_read_only(true);
         let text = draw_text(&mut app, &agent, 100, 24);
         assert!(text.contains("plan"), "plan indicator missing:\n{text}");
+    }
+
+    #[test]
+    fn status_bar_shows_live_model_filter_while_pick_pending() {
+        let (mut app, agent) = fixture();
+        app.model_choices = vec![
+            (Provider::Kimi, "kimi-k2-0905-preview".into()),
+            (Provider::Glm, "glm-4.6".into()),
+            (Provider::Glm, "glm-4.5-air".into()),
+        ];
+        app.pending_model_pick = true;
+
+        // Typed text narrows the list live, with the original pick numbers.
+        app.input = "glm".into();
+        let text = draw_text(&mut app, &agent, 120, 24);
+        assert!(text.contains("2 glm-4.6"), "filter hint missing:\n{text}");
+        assert!(text.contains("3 glm-4.5-air"), "{text}");
+
+        // Empty input shows the pick affordance instead.
+        app.input.clear();
+        let text = draw_text(&mut app, &agent, 120, 24);
+        assert!(text.contains("type a number or part of a name"), "{text}");
+
+        // Without the pending pick the hint must not leak into normal typing.
+        app.pending_model_pick = false;
+        app.input = "4.5".into();
+        let text = draw_text(&mut app, &agent, 120, 24);
+        assert!(!text.contains("glm-4.5-air"), "{text}");
     }
 
     #[test]

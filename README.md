@@ -92,6 +92,7 @@ freeloop --provider kimi --base-url https://api.moonshot.cn/v1
 - `!cmd` — run a shell command locally (no model turn); output shows as a `[sys]` row. Allowlist bypassed (you typed it), deny list + `[sandbox]` still apply
 - `/help` — list commands (`/clear`, `/compact`, `/rewind`, `/branch`, `/undo`, `/diff`, `/export`, `/status`, `/model`, `/context`, `/reload`, `/trust`, `/quiet`, `/skills`, `/cd`, `/cwd`, `/todo`, `/memory`, `/editor`, `/doctor`, `/init`, `/quit`, …)
 - `/cd <path>` — switch working directory mid-session (keeps the conversation); `/editor` — draft the prompt in `$EDITOR`; `/todo` — show the agent's task list
+- `/model` then **type part of a name** — the list filters live in the status bar; Enter picks the first match, a bare number picks exactly, non-matching text sends as a normal message
 - `.claude/commands/*.md` — project slash commands (`/name` sends the file body to the model, args appended)
 - Session header shows **version, provider, model, path:git-branch, context size (+ % of the model's window), API host**; `/status` prints full details and `/context` shows where the tokens sit (per-role breakdown, heaviest messages, current-turn real usage). A `turn · N calls · X in + Y out · Ns` line closes each turn (`/quiet` silences routine token lines)
 - The model never gets the full history: requests are windowed to the **last 12 user turns** and **~48k est tokens** (stored history stays intact for `/rewind`; `/context` shows `wire: X of Y turns`)

@@ -128,9 +128,68 @@ pub(crate) fn format_model_list(
         }
     }
     if n > 0 {
-        out.push_str("\ntype a number (or /model <n>) to switch · /model <name> for any id");
+        out.push_str("\ntype a number to switch · type part of a name to filter · /model <n|name>");
     }
     out
+}
+
+/// Type-to-filter over the fetched model list: case-insensitive substring
+/// match against the model id or the provider name. Returns 0-based indices
+/// into `choices` in list order (so the first match is the first listed).
+/// Empty input matches nothing — the pending state just shows the full list.
+pub(crate) fn model_filter_matches(
+    input: &str,
+    choices: &[(Provider, String)],
+) -> Vec<usize> {
+    let q = input.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    choices
+        .iter()
+        .enumerate()
+        .filter(|(_, (p, m))| {
+            m.to_lowercase().contains(&q) || provider_name(*p).to_lowercase().contains(&q)
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Status-bar hint for the live model filter (numbers are the original
+/// 1-based list numbers, so they double as pick indices). `None` when the
+/// input is empty — the transcript list already shows the full choices.
+pub(crate) fn format_model_filter_hint(
+    input: &str,
+    choices: &[(Provider, String)],
+    width: usize,
+) -> Option<String> {
+    if input.trim().is_empty() {
+        return None;
+    }
+    let matches = model_filter_matches(input, choices);
+    if width < 48 {
+        return Some(if matches.is_empty() {
+            "model: no match".into()
+        } else {
+            format!("model: {} match{}", matches.len(), if matches.len() == 1 { "" } else { "es" })
+        });
+    }
+    let q = input.trim();
+    if matches.is_empty() {
+        return Some(format!("model: no match for '{q}' — Enter sends as message"));
+    }
+    let shown: Vec<String> = matches
+        .iter()
+        .take(3)
+        .map(|&i| format!("{} {}", i + 1, choices[i].1))
+        .collect();
+    let more = matches.len().saturating_sub(3);
+    let list = if more > 0 {
+        format!("{} +{more}", shown.join(" · "))
+    } else {
+        shown.join(" · ")
+    };
+    Some(format!("model '{q}': {list} — Enter picks first"))
 }
 
 /// Same-provider switch keeps the session's base_url + key; a provider switch
@@ -256,5 +315,67 @@ mod tests {
         let sw = resolve_model_args(&["1"], &app).unwrap().unwrap();
         assert_eq!(sw.provider, Provider::Glm);
         assert_eq!(sw.base_url, "https://api.z.ai/api/paas/v4");
+    }
+
+    fn filter_choices() -> Vec<(Provider, String)> {
+        vec![
+            (Provider::Kimi, "kimi-k2-0905-preview".into()),
+            (Provider::Glm, "glm-4.6".into()),
+            (Provider::Glm, "glm-4.5-air".into()),
+            (Provider::Minimax, "MiniMax-Text-01".into()),
+        ]
+    }
+
+    #[test]
+    fn filter_matches_model_substring_case_insensitive() {
+        let choices = filter_choices();
+        assert_eq!(model_filter_matches("4.", &choices), vec![1, 2]);
+        // Case-insensitive: MiniMax lists uppercase ids.
+        assert_eq!(model_filter_matches("minimax-text", &choices), vec![3]);
+        assert_eq!(model_filter_matches("KIMI-K2", &choices), vec![0]);
+    }
+
+    #[test]
+    fn filter_matches_provider_name_and_no_match_is_empty() {
+        let choices = filter_choices();
+        // Provider-name match: "glm" hits every glm model.
+        assert_eq!(model_filter_matches("glm", &choices), vec![1, 2]);
+        assert!(model_filter_matches("claude", &choices).is_empty());
+        // Empty/whitespace input filters nothing.
+        assert!(model_filter_matches("", &choices).is_empty());
+        assert!(model_filter_matches("  ", &choices).is_empty());
+    }
+
+    #[test]
+    fn filter_hint_numbers_are_original_list_indices() {
+        let choices = filter_choices();
+        let hint = format_model_filter_hint("4.", &choices, 120).unwrap();
+        // 1-based numbers that double as `/model <n>` picks.
+        assert!(hint.contains("2 glm-4.6"), "{hint}");
+        assert!(hint.contains("3 glm-4.5-air"), "{hint}");
+        assert!(hint.contains("Enter picks first"), "{hint}");
+    }
+
+    #[test]
+    fn filter_hint_truncates_and_reports_no_match() {
+        let choices = filter_choices();
+        // >3 matches: show three, then `+N`.
+        let four = {
+            let mut c = filter_choices();
+            c.push((Provider::Glm, "glm-4-air".into()));
+            c.push((Provider::Glm, "glm-5".into()));
+            c
+        };
+        let hint = format_model_filter_hint("glm", &four, 120).unwrap();
+        assert!(hint.contains("+1"), "{hint}");
+        // No match names the query and keeps the send-as-message escape.
+        let none = format_model_filter_hint("claude", &choices, 120).unwrap();
+        assert!(none.contains("no match for 'claude'"), "{none}");
+        assert!(none.contains("Enter sends as message"), "{none}");
+        // Empty input → no hint (full list is already in the transcript).
+        assert!(format_model_filter_hint("", &choices, 120).is_none());
+        // Narrow terminal degrades to a count.
+        let narrow = format_model_filter_hint("glm", &choices, 40).unwrap();
+        assert_eq!(narrow, "model: 2 matches");
     }
 }

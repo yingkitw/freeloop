@@ -38,13 +38,19 @@ pub(crate) fn submit_line(
     if line.trim().is_empty() {
         return Ok(InputAction::Continue);
     }
-    // `/model` list is up — a bare number is a pick, anything else clears the
-    // pending state and runs normally.
+    // `/model` list is up — a bare number is a pick, a name substring picks
+    // the first match (type-to-filter), anything else clears the pending
+    // state and runs normally (the abort path).
     let mut line = line;
     if app.pending_model_pick {
         app.pending_model_pick = false;
-        if line.trim().parse::<usize>().is_ok() {
-            line = format!("/model {}", line.trim());
+        let trimmed = line.trim().to_string();
+        if trimmed.parse::<usize>().is_ok() {
+            line = format!("/model {trimmed}");
+        } else if let Some(&i) =
+            crate::tui::slash::model_filter_matches(&trimmed, &app.model_choices).first()
+        {
+            line = format!("/model {}", i + 1);
         }
     }
     if let Some(cmd) = line.trim_start().strip_prefix('!') {
@@ -804,6 +810,41 @@ mod tests {
 
         assert!(!app.pending_model_pick);
         assert_eq!(kick_rx.try_recv().unwrap(), "fix bug 7");
+    }
+
+    #[test]
+    fn model_name_filter_picks_first_match() {
+        let agent = test_agent();
+        let mut app = test_app();
+        app.model_choices = vec![
+            (Provider::Kimi, "kimi-a".into()),
+            (Provider::Kimi, "kimi-picked".into()),
+            (Provider::Kimi, "kimi-plus".into()),
+        ];
+        app.pending_model_pick = true;
+        let (kick_tx, _kick_rx) = mpsc::unbounded_channel::<String>();
+
+        // "kimi-p" matches #2 and #3 — first listed wins; consumed one-shot.
+        let action = submit_line("kimi-p".into(), &agent, &mut app, &kick_tx).unwrap();
+
+        assert_eq!(action, InputAction::Continue);
+        assert_eq!(app.config.model, "kimi-picked");
+        assert!(!app.pending_model_pick);
+    }
+
+    #[test]
+    fn model_filter_pick_is_case_insensitive() {
+        let agent = test_agent();
+        let mut app = test_app();
+        app.model_choices = vec![(Provider::Kimi, "kimi-a".into())];
+        app.pending_model_pick = true;
+        let (kick_tx, _kick_rx) = mpsc::unbounded_channel::<String>();
+
+        // Uppercase input matches the lowercase id (same-provider choice —
+        // cross-provider switches depend on ambient keys and skip in CI).
+        submit_line("KIMI-A".into(), &agent, &mut app, &kick_tx).unwrap();
+
+        assert_eq!(app.config.model, "kimi-a");
     }
 
     #[test]
