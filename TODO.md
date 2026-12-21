@@ -2,6 +2,7 @@
 
 ## Done
 
+- [x] **Publish polish — crate metadata + README install path (2026-12-21, loop cycle post-0.1.0)**: `freeloop` v0.1.1 on crates.io — `[package]` gained `repository` (crate page now links GitHub), `keywords` (ai/cli/tui/agent/llm), `categories` (command-line-utilities, development-tools), explicit `readme`; README Install now leads with `cargo install freeloop` (from-source variants kept). Metadata-only patch bump is the honest versioning for this class — next real feature ride goes to 0.2.0. Doc warning fixed same cycle (private intra-doc link → plain code ref, `src/acp/builtins.rs`). Full suite green, dry-run validated (146 files, ~490 KiB), API-verified live.
 - [x] **Round-11 audit pass — test-gap closure + formal invariant #11 (2026-12-20)**: self-audit of the long-conversation batch found two untested arms and one new pure helper without a pinned invariant, all closed same-session:
   - **`SummaryReady` event arm** (`tui/run/events.rs`): success replaces the mechanical facts, attributes summary usage to session totals (120/30 → `session_*`, `last_prompt == 0` — a summary is not a step), pushes the `[sys]` note; failure keeps the digest and surfaces "mechanical digest kept".
   - **`recover_overflow` drop path** (`agent/context/mod.rs`): drops to the **wire budget** (not just the drop threshold), folds drops into the digest, and queues the stage-2 summary **regardless of the auto flag** — a window-full error is exactly when the semantic summary matters (documented in docs/context.md).
