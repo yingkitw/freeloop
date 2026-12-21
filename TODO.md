@@ -2,6 +2,12 @@
 
 ## Done
 
+- [x] **Round-11 audit pass — test-gap closure + formal invariant #11 (2026-12-20)**: self-audit of the long-conversation batch found two untested arms and one new pure helper without a pinned invariant, all closed same-session:
+  - **`SummaryReady` event arm** (`tui/run/events.rs`): success replaces the mechanical facts, attributes summary usage to session totals (120/30 → `session_*`, `last_prompt == 0` — a summary is not a step), pushes the `[sys]` note; failure keeps the digest and surfaces "mechanical digest kept".
+  - **`recover_overflow` drop path** (`agent/context/mod.rs`): drops to the **wire budget** (not just the drop threshold), folds drops into the digest, and queues the stage-2 summary **regardless of the auto flag** — a window-full error is exactly when the semantic summary matters (documented in docs/context.md).
+  - **verify invariant #11** (`verify/properties.rs::append_digest_to_system_is_an_idempotent_projection`): the rolling digest is an idempotent projection over the wire system prompt — re-injecting the same digest never stacks, the base prompt stays a prefix, non-empty digests land under the header (proptest, unicode printable domain, same algebra as stamp #10). `docs/verify.md` updated.
+  - 633 lib tests green (19 in `verify::`), clippy clean.
+
 - [x] **Round-11 Tier A+B+C — very long conversations / multi-task (2026-12-20, pi compaction deep-read)**:
   - **Rolling digest (stage 1, always on)**: when auto-compact permanently drops a whole user turn, the turn folds into a one-line digest fact (`- asked: "…" → did: "…" (files: …)` — ask capped 200 chars, assistant snippet 150, files parsed from write-tool args). `Agent.digest_facts` persists in `SessionFile.digest_facts` (serde default — v1 files load), restored on `/resume`/`session/load`, cleared by `/clear`, injected **wire-only** into the system prompt (`append_digest_to_system` — same string-content guard as `stamp_model_label`; stamp still lands after it). Rendered digest capped `DIGEST_MAX_CHARS = 8000` chars (~2k tokens); oldest facts trim first, a single oversized fact truncates in place. Invariant extended: `repeated_auto_compact_never_grows_history` now drives fat user text so drops genuinely run and pins the digest cap.
   - **Stage-2 structured summary (pi parity)**: pi's Goal / Progress / Key Decisions / Next Steps / Files format replaces the mechanical facts it was built from (chained — later drops append after it; never stacks). Two triggers: `/compact <focus>` (TUI: immediate background generation via the `/model` fetch pattern — `AgentEvent::SummaryReady`, degrading to queue-for-next-request when no event plumbing; ACP: uniform queue) and `[context].auto_summary = true` (global config only — a project overlay spending the user's tokens is a wallet decision; default **off**, so mocks/e2e stay deterministic). Summary usage attributed to session+turn totals, not `last_*`/`turn_calls`. Failure → mechanical digest kept + `[sys]` note.
@@ -627,3 +633,18 @@ research (step 8) or user-directed work.
 subtree); an in-tree minimal ACP implementation is the one remaining big cut —
 deliberately deferred (large rewrite vs. frozen-charter value; revisit only if
 footprint pressure returns).
+
+## Scorecard (2026-12-20, rev 13 — long-conversation compaction pass)
+
+| Dimension | Score | Evidence |
+|---|---:|---|
+| Correctness & coverage | 5 | 633 lib (19 verify::) + all integration suites green incl. 3 new captured-request e2e; invariant #11 proptest |
+| Agent reliability | 5 | Overflow recover-and-retry e2e; digest survives /rewind, /resume, session save; orphan-repair unchanged |
+| UX (TUI) | 5 | Digest + summary notes surfaced as `[sys]` rows; `/context` shows digest + derived-vs-fallback budgets |
+| Maintainability | 5 | clippy zero across default / acp-v2 / no-default `--all-targets`; digest lives in `context/compact.rs`, summary request shared by both callers |
+| Docs alignment | 5 | docs/context.md rewritten (budget table, digest, recovery); SPEC/README/ARCHITECTURE/config.example synced; docs_sync pins the five new consts |
+| Footprint | 5 | 12 direct deps (unchanged); release 4,865,072 B (+17 KB for round-11 scope) |
+| Token efficiency | 5 | Wire budget now window-derived (246k on kimi vs 48k fixed) while per-request spend stays bounded by the same window math; digest capped ~2k tokens |
+
+**Audit findings fixed (step 6):** SummaryReady event arm untested → tested; recover_overflow drop path untested → unit-tested; digest injection unpinned → verify #11.
+**Weakest next:** coverage re-sweep (llvm-cov) over the new digest/overflow paths — the e2e covers the happy paths; a 6th coverage pass should check the fallback arms (summary failure note, queue-only `/compact <focus>` when event plumbing is absent is covered; summary-cap truncation on apply is unit-tested).

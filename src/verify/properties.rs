@@ -118,6 +118,37 @@ proptest! {
     }
 
     #[test]
+    fn append_digest_to_system_is_an_idempotent_projection(
+        base in "[^\u{0000}]{0,80}",
+        digest in r"\PC{0,200}",
+    ) {
+        use crate::agent::context::wire::append_digest_to_system;
+        // Algebraic contract of the rolling digest: re-injecting the same
+        // digest never stacks a second copy and never loses the prompt or
+        // earlier content — the digest is rebuilt fresh per request, so
+        // injection is idempotent and the stored history stays digest-free.
+        let mk = |d: &str| {
+            let mut msgs = vec![ApiMessage::system(&base)];
+            append_digest_to_system(&mut msgs, d);
+            msgs
+        };
+        let once = mk(&digest);
+        let mut twice = once.clone();
+        append_digest_to_system(&mut twice, &digest);
+        prop_assert_eq!(
+            twice[0].text_content(),
+            once[0].text_content(),
+            "digest must not stack"
+        );
+        if !digest.is_empty() {
+            let text = twice[0].text_content().unwrap();
+            prop_assert!(text.starts_with(base.as_str()), "base prompt preserved");
+            prop_assert!(text.contains(&digest), "digest content present");
+            prop_assert!(text.contains("earlier conversation digest"));
+        }
+    }
+
+    #[test]
     fn validate_work_path_accepts_nested_file(name in "[a-z][a-z0-9]{0,12}") {
         let dir = temp_workdir("work");
         let _ = fs::remove_dir_all(&dir);

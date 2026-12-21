@@ -709,6 +709,36 @@ mod tests {
     }
 
     #[test]
+    fn recover_overflow_drops_to_wire_budget_with_digest() {
+        use crate::agent::context::tokens::estimate_context_tokens;
+        let mut a = agent(); // unknown model → wire budget 48k est
+        for i in 0..14 {
+            a.api_history
+                .push(ApiMessage::user(format!("task {i}: fix bug {i}\n{}", "d".repeat(24_000))));
+            a.api_history.push(ApiMessage::tool_result(
+                format!("t{i}"),
+                "write_file",
+                "x".repeat(1_000),
+            ));
+        }
+        a.recover_overflow();
+        // Recovery targets the wire budget (not just the drop threshold).
+        assert!(
+            estimate_context_tokens(&a.api_history) <= super::WIRE_BUDGET_TOKENS,
+            "estimate {} still over the wire budget",
+            estimate_context_tokens(&a.api_history)
+        );
+        assert!(
+            a.digest_facts.iter().any(|f| f.contains("task 0:")),
+            "dropped turns folded into the digest"
+        );
+        // Recovery with drops queues the stage-2 summary regardless of the
+        // auto flag — a window-full error is exactly when it matters.
+        assert!(a.pending_summary.is_some());
+        assert!(a.digest_facts[0].starts_with("- asked:"), "facts present");
+    }
+
+    #[test]
     fn digest_rides_wire_not_history() {
         let mut a = agent();
         a.push_digest_fact("- asked: \"fix the parser\" (files: src/parse.rs)".into());

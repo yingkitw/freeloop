@@ -229,6 +229,68 @@ mod tests {
     }
 
     #[test]
+    fn summary_ready_applies_or_reports_and_attributes_usage() {
+        let dir = std::env::temp_dir().join(format!("freeloop-events-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());
+        let mut inner = crate::agent::Agent::new(
+            client,
+            Arc::from(dir.as_path()),
+            ShellPolicy::default(),
+        );
+        inner.push_digest_fact("- asked: \"task a\"".into());
+        let agent = Arc::new(Mutex::new(inner));
+        let mut app = test_app("starting…");
+
+        // Success: the summary replaces the mechanical facts and its model
+        // usage lands in the session totals (not the per-step last_* values).
+        let usage = crate::chat::TokenUsage {
+            prompt_tokens: Some(120),
+            completion_tokens: Some(30),
+            total_tokens: None,
+        };
+        assert!(handle_agent_event(
+            &agent,
+            &mut app,
+            AgentEvent::SummaryReady(Ok(("## Goal\nship it".into(), Some(usage.clone()))))
+        ));
+        {
+            let g = agent.blocking_lock();
+            assert_eq!(g.digest_facts(), &["## Goal\nship it".to_string()]);
+            assert_eq!(g.token_stats.session_prompt, 120);
+            assert_eq!(g.token_stats.session_completion, 30);
+            assert_eq!(g.token_stats.last_prompt, 0, "summary is not a step");
+        }
+        let notes: Vec<String> = agent
+            .blocking_lock()
+            .ui_messages()
+            .iter()
+            .map(|m| m.content.clone())
+            .collect();
+        assert!(notes.iter().any(|s| s.contains("rolling summary updated")));
+
+        // Failure: the mechanical digest is kept, the error is surfaced.
+        assert!(handle_agent_event(
+            &agent,
+            &mut app,
+            AgentEvent::SummaryReady(Err("provider down".into()))
+        ));
+        {
+            let g = agent.blocking_lock();
+            assert_eq!(g.digest_facts(), &["## Goal\nship it".to_string()]);
+            let notes: Vec<String> = g
+                .ui_messages()
+                .iter()
+                .map(|m| m.content.clone())
+                .collect();
+            assert!(notes.iter().any(|s| s.contains("mechanical digest kept")));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn refresh_from_agent_updates_stream_chars() {
         let dir = std::env::temp_dir().join(format!("freeloop-events-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
