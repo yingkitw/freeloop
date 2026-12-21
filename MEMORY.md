@@ -2,6 +2,13 @@
 
 Institutional knowledge for freeloop. Agents should **consult this file before starting work** and **append harvest notes after completing features** (see `AGENTS.md`).
 
+## Pipeline vs steering queued input (2026-12-21)
+
+- **`QueuedLine { text, pipeline }`** (`agent/mod.rs`) — the busy queue carries a flag, not strings. Plain `Enter` steers (drained at each tool-step boundary), `+ <message>` **pipelines** (skips `drain_steering`, sends when the turn ends via `pump_queued`). Marker convention follows the `!cmd` bang: leading `+ ` on a busy line = pipeline, stripped at push, **restored as `+ text`** on Interrupt so resubmitting keeps the semantics.
+- **Type change ripples to four call sites** — `app.queued` (app.rs), `drain_steering` (turn.rs), the `run_user_turn_shared`/`_with_ask`/headless signatures (`VecDeque<QueuedLine>`), and every test pushing into the queue (use the `QueuedLine::steer()` / `::pipeline()` constructors — they read better than `From` impls would, and no trait churn on a mature type).
+- **Gotcha — `super` pathing in turn.rs tests**: `mod tests` inside `turn.rs` has `super::` == the `turn` module, so `QueuedLine` must be referenced as `crate::agent::QueuedLine` there, while the `impl Agent` blocks use `super::QueuedLine`.
+- Steering vs pipeline UX rule: **steer is the default** (keeps the course-correct habit), pipeline is opt-in per line — pipelined lines still auto-send at turn end (that's what they were asked for), they just never hijack the in-flight task.
+
 ## Billing-exhaustion classification (2026-12-21)
 
 - **The terminal-billing check must match PROVIDER wordings, not just OpenAI's.** The original `insufficient_quota` matcher silently missed Z.AI/GLM's 429 code-1302 body (`Invoking LLM failed due to insufficient balance` — space, different word order): billing exhaustion was retried as congestion (3 attempts + backoff) **and** the stream→non-stream fallback spent one more full request — every turn surfaced the same balance error several times (the "always notice insufficient balance" report). Fix: `provider/http.rs::billing_exhausted` — case-insensitive family: `insufficient_quota` | (`insufficient` AND `balance`, any order — MiniMax/GLM/Kimi) | `余额不足`. `is_quota_err` (provider.rs) now runs the same family over `{err:#}`.
