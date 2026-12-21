@@ -102,6 +102,33 @@ fn doctor_check_reports_without_key_error_first() {
 }
 
 #[test]
+fn migrate_fresh_machine_prints_setup_steps_instead_of_dead_end() {
+    // Journey: the launch error says "run freeloop migrate" — arriving here
+    // on a machine with nothing to import must teach the manual path, not
+    // repeat the failure.
+    let home = tmp("migrate-fresh");
+    let out = run_isolated(&home, &["migrate"]);
+    assert!(stdout(&out).contains("ZAI_API_KEY"), "stdout: {}", stdout(&out));
+    assert!(stdout(&out).contains("MOONSHOT_API_KEY"), "stdout: {}", stdout(&out));
+    assert!(stdout(&out).contains("MINIMAX_API_KEY"), "stdout: {}", stdout(&out));
+    assert!(stdout(&out).contains("freeloop --provider"), "stdout: {}", stdout(&out));
+    // Not configured — the process must not pretend success.
+    assert!(!out.status.success());
+    // ...and no config was half-written.
+    assert!(!home.join(".config/freeloop/config.toml").exists());
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn doctor_check_unconfigured_prints_setup_steps() {
+    let home = tmp("doctor-fresh");
+    let out = run_isolated(&home, &["doctor", "--check"]);
+    assert!(stdout(&out).contains("Two ways to set it up"), "stdout: {}", stdout(&out));
+    assert!(!out.status.success());
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
 fn migrate_dry_run_scans_without_writing() {
     let home = tmp("migrate");
     let out = run_isolated(&home, &["migrate", "--dry-run"]);

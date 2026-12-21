@@ -75,8 +75,16 @@ pub fn run() -> Result<()> {
                 check,
             } => {
                 if check {
-                    let cfg = AppConfig::load(&cli.model, cli.auto_migrate)?;
-                    doctor::run_check(&cfg)
+                    // Journey: `doctor --check` on a machine freeloop cannot
+                    // self-configure should still diagnose — print the setup
+                    // steps, then the underlying reason.
+                    match AppConfig::load(&cli.model, cli.auto_migrate) {
+                        Ok(cfg) => doctor::run_check(&cfg),
+                        Err(e) => {
+                            println!("{}", migrate::manual_setup_steps());
+                            Err(e)
+                        }
+                    }
                 } else {
                     migrate::run_migrate(dry_run, from.as_deref())
                 }

@@ -11,8 +11,8 @@ use crate::migrate::{self, format_scan_report, infer_provider_from_env, scan_loc
 use crate::tools::ShellPolicy;
 
 pub use file::{
-    config_path, load_tui_theme, project_config_mtime, save_model_selection, save_trust_dir,
-    save_tui_theme,
+    config_path, load_tui_theme, project_config_mtime, save_model_selection, save_provider_choice,
+    save_trust_dir, save_tui_theme,
 };
 pub(crate) use file::write_private_file;
 

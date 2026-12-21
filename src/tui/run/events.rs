@@ -98,6 +98,12 @@ pub(crate) fn handle_agent_event(
                     format!("{lines}\n{}", app.input)
                 };
             }
+            // Persist on interrupt too: a crash/quit right after Esc must not
+            // lose the whole turn's transcript on /resume.
+            {
+                let guard = agent.blocking_lock();
+                let _ = session::save(&guard, app.workdir());
+            }
             app.set_ready(&app.config.clone());
             if restored {
                 app.status = "queued messages restored to input".into();
@@ -219,6 +225,45 @@ mod tests {
             assert_eq!(app.status, row.after, "before={}", row.before);
             assert_eq!(app.stream_chars, row.chars);
         }
+    }
+
+    #[test]
+    fn interrupted_persists_the_session_for_resume() {
+        // Journey: interrupt a long turn, quit, crash — /resume must restore
+        // what happened before the interrupt, so save on Interrupted too.
+        let dir = std::env::temp_dir().join(format!("freeloop-events-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());
+        let mut inner = crate::agent::Agent::new(
+            client,
+            Arc::from(dir.as_path()),
+            ShellPolicy::default(),
+        );
+        // A session is only persistable once something happened —
+        // simulate a turn in progress.
+        inner.api_history.push(crate::chat::ApiMessage::user("long task"));
+        inner
+            .ui_history
+            .lock()
+            .unwrap()
+            .push(crate::chat::UiMessage::with_role(
+                crate::chat::UiRole::User,
+                "long task",
+            ));
+        let agent = Arc::new(Mutex::new(inner));
+        let mut app = test_app("busy");
+        app.config.workdir = dir.clone();
+
+        let _ = handle_agent_event(&agent, &mut app, AgentEvent::Interrupted);
+
+        let saved = crate::session::load(&dir).expect("session file readable");
+        assert!(
+            saved.is_some(),
+            "interrupt must persist the session for /resume"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

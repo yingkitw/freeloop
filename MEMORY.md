@@ -988,3 +988,10 @@ write policy, first match, global project overlay, deny before memory).
 - Slash-command reminders land in THREE sync points: the COMMANDS table
   (tab-complete/help), tests/docs_sync.rs SLASH const, and the SPEC +
   ARCHITECTURE slash rows — docs_sync enforces all of them.
+## User-journey audit (TUI/CLI flavor, 2026-12-20)
+
+- **Walk the journey with the real binary in an isolated HOME** — `HOME=$(mktemp -d) freeloop doctor/migrate` surfaced dead-ends no code review had: the launch error recommended `freeloop migrate`, which repeated the same error on fresh machines.
+- **A recommended next step must lead somewhere**: when an error message names a command, that command must handle the state the error describes (bootstrap path, not the same error).
+- **Interrupt is a persistence boundary too** — Done/Failed/exit saved the session but Interrupted didn't; auto-continue makes turns longer, so an interrupt+quit lost more. Save on every turn end regardless of outcome.
+- **Onboarding reads keys from env, never stdin** — the fresh-machine bootstrap writes provider+model only and tells the user to export the key (no secret on disk, no echo problem, no rpassword dep).
+- CLI harness: `tests/cli.rs::run_isolated` clears provider env vars — extend it when a journey depends on "clean machine" semantics.

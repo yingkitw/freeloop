@@ -832,3 +832,20 @@ round 11), Claude Code 2.1.353 (unchanged since round 10), opencode v2.6.6
 - `/yolo` flips it per session with a loud `[sys]` note (ON/OFF).
 - Tests: 4 resolver units (auto yes/auto headless/write auto Always/write
   headless) + config wiring + `/yolo` toggle e2e. 730 tests green.
+
+## Round 18 — user-journey audit (user-journey-alignment pass, 2026-12-20)
+
+**Journeys walked** (isolated-HOME runs of the real binary, not grep):
+1. Install → first run · 2. First task → approvals · 3. Interrupt/crash →
+resume · 4. Unconfigured diagnostics.
+
+| # | Journey gap | Severity | Fix |
+|---|---|---|---|
+| J1 | `freeloop migrate` on a fresh machine dead-ends: the launch error says "run freeloop migrate", migrate answers the same error. Interactive (TTY) bootstrap added: provider → model (default offered) → env-key check → writes config.toml (never writes keys); non-TTY prints exact manual steps (env vars per provider, config example, CLI one-liner). `--from <tool>` keeps the specific error | **High** | `migrate::bootstrap_fresh_machine` + `manual_setup_steps` |
+| J2 | `doctor --check` unconfigured printed a bare `Error:` — doctor is the diagnostic, it must diagnose | Medium | load-failure path prints the setup steps before the reason (stdout), exit code still signals not-configured |
+| J3 | Interrupt did not persist the session (Done/Failed/exit did) — Esc on a long auto-continued turn then quit/crash lost the whole turn on /resume | **High** | `AgentEvent::Interrupted` arm saves the session (parity with Done/Failed) |
+| ✓ | Trust gate, [err] actionable wording, stream colors, queued-count affordance, /help discoverability, quit-while-busy protection | — | already shipped (rounds 12–15) |
+
+**Tests**: `migrate_fresh_machine_prints_setup_steps_instead_of_dead_end`,
+`doctor_check_unconfigured_prints_setup_steps` (both isolated-HOME spawned
+binary), `interrupted_persists_the_session_for_resume`. 734 tests green.

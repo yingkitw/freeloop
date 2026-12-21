@@ -383,6 +383,26 @@ pub fn save_model_selection(provider: Provider, model: &str, base_url: &str) -> 
     save_model_selection_to(&config_path(), provider, model, base_url)
 }
 
+/// Fresh-machine bootstrap: write `provider` + `model` into the global
+/// config (secrets stay in env/`[keys]` — never written by the bootstrap).
+pub fn save_provider_choice(provider: crate::config::Provider, model: &str) -> Result<()> {
+    save_provider_choice_to(&config_path(), provider, model)
+}
+
+fn save_provider_choice_to(
+    path: &std::path::Path,
+    provider: crate::config::Provider,
+    model: &str,
+) -> Result<()> {
+    edit_config_at(path, |table| {
+        table.insert(
+            "provider".to_string(),
+            toml::Value::String(provider.id().to_string()),
+        );
+        table.insert("model".to_string(), toml::Value::String(model.to_string()));
+    })
+}
+
 fn save_model_selection_to(
     path: &std::path::Path,
     provider: Provider,

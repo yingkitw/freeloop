@@ -48,7 +48,14 @@ pub fn run_migrate(dry_run: bool, only: Option<&str>) -> Result<()> {
         tools
     };
     let Some(tool) = pick_best(tools) else {
-        anyhow::bail!("no recognizable agent config on this machine; set API keys and --model manually");
+        // Fresh-machine journey: the launch error told the user to run
+        // `freeloop migrate` — arriving here must NOT dead-end. Interactive
+        // setup when a terminal answers; exact manual steps otherwise.
+        // (`--from <tool>` is explicit intent — keep the specific error.)
+        if only.is_some() {
+            anyhow::bail!("no recognizable agent config on this machine; set API keys and --model manually");
+        }
+        return bootstrap_fresh_machine();
     };
     if dry_run {
         return Ok(());
@@ -59,6 +66,71 @@ pub fn run_migrate(dry_run: bool, only: Option<&str>) -> Result<()> {
         tool.name,
         config_path().display()
     );
+    Ok(())
+}
+
+/// Manual setup steps — printed whenever freeloop cannot self-configure.
+pub(crate) fn manual_setup_steps() -> String {
+    let mut s = String::from("freeloop is not configured yet. Two ways to set it up:\n\n");
+    s.push_str("1) Import from an existing agent CLI (if you have one):\n");
+    s.push_str("       freeloop migrate\n\n");
+    s.push_str("2) Manual setup:\n");
+    s.push_str("       - Put an API key in the environment:\n");
+    s.push_str("           ZAI_API_KEY        (glm — Z.ai GLM)\n");
+    s.push_str("           MOONSHOT_API_KEY   (kimi — Moonshot)\n");
+    s.push_str("           MINIMAX_API_KEY    (minimax)\n");
+    s.push_str("       - or write ~/.config/freeloop/config.toml:\n");
+    s.push_str("           provider = \"glm\"\n");
+    s.push_str("           model = \"glm-4.6\"\n");
+    s.push_str("           [keys]\n");
+    s.push_str("           glm = \"...\"\n");
+    s.push_str("       - Then run: freeloop\n\n");
+    s.push_str("Or pass everything on the command line:\n");
+    s.push_str("       freeloop --provider kimi --kimi-api-key KEY --model kimi-k2-0905-preview\n");
+    s
+}
+
+/// Fresh-machine onboarding: no importable tool config exists. Interactive
+/// (TTY) — three questions, then config.toml; non-TTY — the manual steps.
+fn bootstrap_fresh_machine() -> Result<()> {
+    use crate::config::Provider;
+    use std::io::Write;
+    use std::io::IsTerminal;
+
+    if !std::io::stdin().is_terminal() {
+        println!("{}", manual_setup_steps());
+        anyhow::bail!("freeloop is not configured yet — follow the steps above");
+    }
+    println!("No existing agent config found — set freeloop up (2 questions).");
+    println!("  1) glm (Z.ai GLM)   — ZAI_API_KEY");
+    println!("  2) kimi (Moonshot)  — MOONSHOT_API_KEY");
+    println!("  3) minimax          — MINIMAX_API_KEY");
+    print!("Provider [1-3, enter=1]: ");
+    let _ = std::io::stdout().flush();
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    let provider = match line.trim() {
+        "2" | "kimi" => Provider::Kimi,
+        "3" | "minimax" => Provider::Minimax,
+        _ => Provider::Glm,
+    };
+    print!("Model [enter = {}]: ", provider.default_model());
+    let _ = std::io::stdout().flush();
+    let mut model_line = String::new();
+    std::io::stdin().read_line(&mut model_line)?;
+    let model = model_line.trim();
+    let model = if model.is_empty() { provider.default_model() } else { model };
+
+    crate::config::save_provider_choice(provider, model)?;
+    println!("wrote {}", crate::config::config_path().display());
+    match std::env::var(provider.env_var()) {
+        Ok(_) => println!("{} is set — run `freeloop` to start.", provider.env_var()),
+        Err(_) => {
+            println!("{} is not set. Either export it, or add this to the config file:", provider.env_var());
+            println!("  [keys]");
+            println!("  {} = \"...\"", provider.id());
+        }
+    }
     Ok(())
 }
 
