@@ -110,6 +110,16 @@ pub fn render_file_result_body(content: &str, lang: &str, width: usize) -> Vec<L
     wrap::wrap_code_lines(syntect::highlight_code(&content, lang), width)
 }
 
+/// Load the syntax engine on a background thread at TUI startup — the
+/// default syntax dump takes tens of milliseconds; without this the first
+/// code block janks the transcript draw that triggers the lazy load.
+pub fn prewarm_syntax_engine() {
+    #[cfg(feature = "syntect")]
+    let _ = std::thread::Builder::new()
+        .name("syntect-prewarm".into())
+        .spawn(syntect::engine);
+}
+
 fn strip_trailing_blank_lines(mut lines: Vec<Line<'static>>) -> Vec<Line<'static>> {
     while let Some(last) = lines.last() {
         if last.spans.iter().all(|s| s.content.trim().is_empty()) {

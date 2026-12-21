@@ -1,9 +1,17 @@
 use ratatui::text::Line;
 
 #[cfg(feature = "syntect")]
+use std::sync::OnceLock;
+
+#[cfg(feature = "syntect")]
 use ratatui::style::{Modifier, Style};
 #[cfg(feature = "syntect")]
 use ratatui::text::Span;
+
+#[cfg(feature = "syntect")]
+use syntect::highlighting::Theme;
+#[cfg(feature = "syntect")]
+use syntect::parsing::SyntaxSet;
 
 pub(crate) fn normalize_lang(lang: &str) -> String {
     match lang.trim().to_lowercase().as_str() {
@@ -37,22 +45,19 @@ pub(crate) fn highlight_code(code: &str, lang: &str) -> Vec<Line<'static>> {
 }
 
 #[cfg(feature = "syntect")]
-fn highlight_syntect(code: &str, lang: &str) -> Vec<Line<'static>> {
-    use std::sync::OnceLock;
+pub(crate) struct Engine {
+    syntax_set: SyntaxSet,
+    theme: Theme,
+}
 
-    use syntect::easy::HighlightLines;
-    use syntect::highlighting::{Style as SynStyle, Theme};
-    use syntect::parsing::SyntaxSet;
-    use syntect::util::LinesWithEndings;
+#[cfg(feature = "syntect")]
+static ENGINE: OnceLock<Engine> = OnceLock::new();
 
-    struct Engine {
-        syntax_set: SyntaxSet,
-        theme: Theme,
-    }
-
-    static ENGINE: OnceLock<Engine> = OnceLock::new();
-
-    let engine = ENGINE.get_or_init(|| {
+/// Shared init — `prewarm_syntax_engine` touches this from a background
+/// thread at TUI startup so the first code block doesn't jank the draw.
+#[cfg(feature = "syntect")]
+pub(crate) fn engine() -> &'static Engine {
+    ENGINE.get_or_init(|| {
         let syntax_set = SyntaxSet::load_defaults_newlines();
         let theme_set = syntect::highlighting::ThemeSet::load_defaults();
         let theme = theme_set
@@ -63,8 +68,16 @@ fn highlight_syntect(code: &str, lang: &str) -> Vec<Line<'static>> {
             .cloned()
             .unwrap_or_default();
         Engine { syntax_set, theme }
-    });
+    })
+}
 
+#[cfg(feature = "syntect")]
+fn highlight_syntect(code: &str, lang: &str) -> Vec<Line<'static>> {
+    use syntect::easy::HighlightLines;
+    use syntect::highlighting::Style as SynStyle;
+    use syntect::util::LinesWithEndings;
+
+    let engine = engine();
     let lang_key = normalize_lang(lang);
     let syntax = if lang_key.is_empty() {
         engine.syntax_set.find_syntax_plain_text()

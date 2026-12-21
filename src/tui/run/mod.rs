@@ -64,6 +64,9 @@ pub fn run(cfg: AppConfig) -> Result<()> {
     } else {
         false
     };
+    // Syntax engine warm-up off-thread: the default dump is expensive and
+    // the first code block would otherwise jank the first transcript draw.
+    crate::tui::highlight::prewarm_syntax_engine();
     let catalog = crate::skills::load(&crate::skills::load_settings());
     agent_inner.set_skill_catalog(catalog.clone());
     let agent = Arc::new(tokio::sync::Mutex::new(agent_inner));
