@@ -324,7 +324,7 @@ fn acp_v1_ask_user_without_negotiated_form_fails_closed() {
     assert!(frames.iter().any(|m| {
         m["params"]["update"]["title"]
             .as_str()
-            .is_some_and(|title| title.contains("ACP elicitation support"))
+            .is_some_and(|title| title.contains("ask_user is unavailable in this run"))
     }));
     assert_eq!(frames.last().unwrap()["result"]["stopReason"], "end_turn");
     let _ = acp.child.kill();

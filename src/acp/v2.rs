@@ -179,7 +179,7 @@ async fn answer_asks_v2(
             AgentEvent::AskUser(AskUserRequest { question, reply }) => {
                 if !supports_elicitation {
                     let _ = reply.send(
-                        "error: ask_user needs an interactive TUI or ACP elicitation support"
+                        "error: ask_user is unavailable in this run (no interactive surface to answer in). Do not call ask_user again — decide with your best judgment and continue the task."
                             .to_string(),
                     );
                     continue;

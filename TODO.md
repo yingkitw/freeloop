@@ -769,3 +769,28 @@ round 11), Claude Code 2.1.353 (unchanged since round 10), opencode v2.6.6
   muted truncation notes, non-shell passthrough) + transcript-level test
   (non-zero exit error-colored, stderr tinted, literal labels preserved).
   722 tests green; clippy zero.
+
+## Round 15 — `[err]` in tool calls: root-cause investigation (2026-12-20, user report)
+
+- **Data**: read the real `~/.config/freeloop/errors.log` (651 entries) — three
+  classes found, two of them ours:
+  1. **448× `read_file: error: path not found: x`** + dozens of slash/heal
+     entries — **integration tests leaked into the real log**: `#[cfg(test)]`
+     self-init only compiles for lib tests, so `tests/*.rs` binaries logged
+     tool errors to the developer's real `~/.config/freeloop/errors.log`.
+     Fix: `error_log::install_test_path` (doc-hidden pub) + support-harness
+     isolation called from every mock helper; regression test
+     `tool_errors_route_to_the_test_root_not_the_real_log` (real log bytes
+     unchanged across a logging turn; test root receives the write).
+  2. **`run_command: exit=1` bodies logged as errors** — a non-zero exit is a
+     RESULT the model acts on (a failing `cargo test` is the task), not a
+     runtime failure. `tool_outcome_failed` → `loggable_tool_failure`:
+     only `error:`-prefixed results (timeouts, deny, path escapes) log.
+  3. **42× `ask_user needs an interactive TUI or ACP elicitation support`** —
+     the model called `ask_user` in headless/exec runs, got the bare error,
+     and kept calling. Message is now actionable: *"ask_user is unavailable
+     in this run (no interactive surface to answer in). Do not call ask_user
+     again — decide with your best judgment and continue the task."*
+- The 25× `Stopped after 16 tool steps` entries are already fixed (round 13).
+- Tests: e2e pin for the log routing + ask_user/acp_e2e assertions updated to
+  the actionable wording. 723 tests green; clippy zero.

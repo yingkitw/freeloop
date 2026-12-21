@@ -134,3 +134,37 @@ async fn continuation_budget_exhausts_to_the_hard_stop() {
         "all three continuations ran: {notes:?}"
     );
 }
+/// Integration binaries link the crate without `cfg(test)` — without the
+/// support-harness isolation, every turn e2e here appended its tool errors
+/// to the developer's real `~/.config/freeloop/errors.log` (448 leaked
+/// entries before the fix). This test proves the routing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn tool_errors_route_to_the_test_root_not_the_real_log() {
+    let real_log = freeloop::paths::freeloop_config_dir().join("errors.log");
+    let before = std::fs::read(&real_log).ok();
+
+    // One turn, one failing tool result — log_error("tool", …) fires.
+    let (base, _reqs) = serve_bodies(vec![sse_calls(&[(
+        "c0",
+        "read_file",
+        r#"{"path":"does-not-exist"}"#,
+    )]), sse_text("done")]);
+    let agent = make_agent(base, &temp_workdir("leak"));
+    Agent::run_user_turn_headless(Arc::clone(&agent), "go".into(), |_| {})
+        .await
+        .expect("turn");
+
+    let after = std::fs::read(&real_log).ok();
+    assert_eq!(
+        before.as_deref().unwrap_or(b"").len(),
+        after.as_deref().unwrap_or(b"").len(),
+        "the real errors.log must not grow during integration tests"
+    );
+    // …and the test root did receive the write.
+    let test_log = std::fs::read_to_string(support::error_log_isolation().join("errors.log"))
+        .unwrap_or_default();
+    assert!(
+        test_log.contains("read_file"),
+        "the error log routed to the test root"
+    );
+}

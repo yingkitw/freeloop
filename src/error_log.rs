@@ -9,7 +9,21 @@ const MAX_MESSAGE_CHARS: usize = 2048;
 
 static LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
+static PATH_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Route `log_error` writes to a custom root — the integration-test twin of
+/// `session::test_sessions_dir`: `tests/*.rs` binaries link this crate
+/// without `cfg(test)`, so without this every turn-loop e2e appends its tool
+/// errors to the developer's real `errors.log`. Idempotent per process.
+#[doc(hidden)]
+pub fn install_test_path(root: &Path) {
+    let _ = PATH_OVERRIDE.set(root.join("errors.log"));
+}
+
 pub fn path() -> PathBuf {
+    if let Some(p) = PATH_OVERRIDE.get() {
+        return p.clone();
+    }
     #[cfg(test)]
     if let Some(p) = test_path() {
         return p;

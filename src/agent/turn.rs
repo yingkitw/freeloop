@@ -722,7 +722,7 @@ async fn execute_one_tool_shared(
             .unwrap_or_else(|e| crate::tools::ToolOutcome::ok(format!("error: tool join: {e}")))
         }
     };
-    if tool_outcome_failed(name, &outcome.body) {
+    if loggable_tool_failure(&outcome.body) {
         crate::error_log::log_error("tool", &format!("{name}: {}", outcome.body));
     }
     audit_outcome(workdir, &ctx, bypass, &outcome.body);
@@ -758,15 +758,13 @@ async fn execute_one_tool_shared(
     Ok(())
 }
 
-fn tool_outcome_failed(name: &str, body: &str) -> bool {
+/// What lands in the bounded runtime error log. A non-zero `run_command`
+/// exit is a RESULT the model acts on (a failing `cargo test` is the task,
+/// not a failure — the model sees the full body either way), so it is never
+/// logged. `error:`-prefixed bodies are tool/system-level failures (timeouts,
+/// deny, path escapes) — those stay loggable.
+fn loggable_tool_failure(body: &str) -> bool {
     body.starts_with("error:")
-        || (name == "run_command"
-            && body
-                .lines()
-                .next()
-                .and_then(|line| line.strip_prefix("exit="))
-                .and_then(|code| code.parse::<i32>().ok())
-                .is_some_and(|code| code != 0))
 }
 
 /// Write/edit tools whose success triggers the configured post-edit check.

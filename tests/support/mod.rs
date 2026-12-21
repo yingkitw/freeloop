@@ -5,11 +5,28 @@
 
 use std::io::{Read, Write};
 use std::net::TcpListener as StdListener;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 /// Handle to the recorded request bodies (raw JSON).
 pub type RecordedRequests = Arc<Mutex<Vec<String>>>;
 
+/// Route the crate's runtime error log to a per-process temp root —
+/// integration test binaries link the crate without `cfg(test)`, so without
+/// this every turn-loop e2e appends its tool errors to the developer's real
+/// `~/.config/freeloop/errors.log` (448 leaked entries before the fix).
+/// Helpers below call this so every harness user gets isolation.
+pub fn error_log_isolation() -> PathBuf {
+    static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let root = ROOT.get_or_init(|| {
+        let dir = std::env::temp_dir()
+            .join(format!("freeloop-int-test-errors-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        freeloop::error_log::install_test_path(&dir);
+        dir
+    });
+    root.clone()
+}
 /// Read one request (headers + body) and return the body bytes.
 fn read_request(sock: &mut std::net::TcpStream) -> String {
     let mut buf = Vec::new();
@@ -85,12 +102,14 @@ fn spawn_server(items: Vec<Served>) -> (String, RecordedRequests) {
 /// Minimal HTTP server: serves each canned body on `/chat/completions` in
 /// order, recording the request body for later inspection.
 pub fn serve_bodies(bodies: Vec<String>) -> (String, RecordedRequests) {
+    error_log_isolation();
     spawn_server(bodies.into_iter().map(Served::Sse).collect())
 }
 
 /// Like `serve_bodies`, but the request after the last canned body is
 /// accepted, recorded, and left unanswered.
 pub fn serve_bodies_then_hang(bodies: Vec<String>) -> (String, RecordedRequests) {
+    error_log_isolation();
     let mut items: Vec<Served> = bodies.into_iter().map(Served::Sse).collect();
     items.push(Served::Hang);
     spawn_server(items)
@@ -99,6 +118,7 @@ pub fn serve_bodies_then_hang(bodies: Vec<String>) -> (String, RecordedRequests)
 /// Serve raw HTTP responses verbatim — for status codes and headers the
 /// canned SSE shape can't express (`429 + Retry-After`, etc.).
 pub fn serve_raw(responses: Vec<String>) -> (String, RecordedRequests) {
+    error_log_isolation();
     spawn_server(responses.into_iter().map(Served::Raw).collect())
 }
 

@@ -140,6 +140,6 @@ async fn ask_user_fails_closed_headless() {
     let g = agent.lock().await;
     assert!(g.ui_messages().iter().any(|m| m
         .content
-        .contains("interactive TUI")));
+        .contains("ask_user is unavailable in this run")));
     let _ = std::fs::remove_dir_all(&dir);
 }

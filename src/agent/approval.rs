@@ -190,7 +190,7 @@ pub(crate) async fn ask_user_outcome(
 ) -> ToolOutcome {
     let Some(tx) = ui_tx.or(ask_tx) else {
         return ToolOutcome::ok(
-            "error: ask_user needs an interactive TUI or ACP elicitation support".to_string(),
+            "error: ask_user is unavailable in this run (no interactive surface to answer in). Do not call ask_user again — decide with your best judgment and continue the task.".to_string(),
         );
     };
     let fut = async {

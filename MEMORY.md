@@ -933,3 +933,23 @@ write policy, first match, global project overlay, deny before memory).
   full continuation ladder (4×16 steps) — `serve_bodies_then_hang` parks
   the turn if the logic misfires, which fails the test visibly instead of
   silently.
+## Tool-error hygiene (2026-12-20, user report "typical err in tool call")
+
+- **Read the real error log before designing a fix** — `~/.config/freeloop/
+  errors.log` held 651 entries; the dominant class (448×) was test pollution,
+  not product bugs. Three real findings: integration-test log leak, benign
+  run_command exits logged as errors, ask_user retry loop on a bare
+  fail-closed message.
+- **cfg(test) self-init does not cover integration tests** — `tests/*.rs`
+  binaries link the crate WITHOUT cfg(test). Any test-isolation mechanism
+  (session dirs, error-log roots) must be reachable via a pub
+  `#[doc(hidden)] install_*` fn called from `tests/support` — the shared
+  helpers are the hook points, since every turn-loop e2e goes through them.
+- **A non-zero `run_command` exit is a result, not an error** — exit codes
+  are the model's information channel (a failing `cargo test` is the task).
+  The bounded error log is for system/tool-level failures only
+  (`error:`-prefixed bodies: timeouts, deny, path escapes).
+- **Fail-closed messages must tell the model what to do next**: "needs an
+  interactive TUI" ×42 — the model retried. "Do not call ask_user again —
+  decide with your best judgment and continue" converts the error into
+  actionable guidance and breaks the retry loop.
