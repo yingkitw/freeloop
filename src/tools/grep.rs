@@ -14,7 +14,7 @@ const DEFAULT_MAX_MATCHES: usize = 80;
 const MAX_MATCHES_CAP: usize = 200;
 const MAX_READ_BYTES: usize = 256 * 1024;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct GrepArgs {
     pub pattern: String,
     pub path: Option<String>,
@@ -25,6 +25,17 @@ pub struct GrepArgs {
 }
 
 pub fn grep(workdir: &Path, args: GrepArgs, roots: &[std::path::PathBuf]) -> Result<String> {
+    if let Some(out) = grep_with_ripgrep(workdir, args.clone(), roots)? {
+        return Ok(out);
+    }
+    grep_fallback(workdir, args, roots)
+}
+
+fn grep_with_ripgrep(
+    workdir: &Path,
+    args: GrepArgs,
+    roots: &[std::path::PathBuf],
+) -> Result<Option<String>> {
     // `root` below is canonical (validate_read_path); the walk filters on
     // `path.starts_with(root)`, so keep both sides canonical or every file
     // is silently dropped (e.g. /var → /private/var on macOS).
@@ -43,11 +54,27 @@ pub fn grep(workdir: &Path, args: GrepArgs, roots: &[std::path::PathBuf]) -> Res
         .max_matches
         .unwrap_or(DEFAULT_MAX_MATCHES)
         .min(MAX_MATCHES_CAP);
+    try_ripgrep(&root, pattern, max_matches, args.case_insensitive)
+}
 
-    if let Some(out) = try_ripgrep(&root, pattern, max_matches, args.case_insensitive)? {
-        return Ok(out);
+/// The no-ripgrep fallback, extracted so tests can exercise it directly
+/// (unreachable through `grep` on machines where `rg` is installed).
+fn grep_fallback(workdir: &Path, args: GrepArgs, roots: &[std::path::PathBuf]) -> Result<String> {
+    let workdir = &workdir
+        .canonicalize()
+        .unwrap_or_else(|_| workdir.to_path_buf());
+    let pattern = args.pattern.trim();
+    if pattern.is_empty() {
+        bail!("pattern must not be empty");
     }
-
+    let root = match args.path.as_deref() {
+        None | Some(".") | Some("") => workdir.to_path_buf(),
+        Some(p) => crate::config::validate_read_path(workdir, roots, Path::new(p))?,
+    };
+    let max_matches = args
+        .max_matches
+        .unwrap_or(DEFAULT_MAX_MATCHES)
+        .min(MAX_MATCHES_CAP);
     let needle = if args.case_insensitive {
         pattern.to_ascii_lowercase()
     } else {
@@ -321,6 +348,78 @@ mod tests {
         let err = grep(&dir, args("   "), &[]).unwrap_err();
         assert!(format!("{err:#}").contains("pattern"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fallback_no_ripgrep_finds_capped_and_labels() {
+        // Directly exercises the no-rg path — unreachable through `grep` on
+        // machines where rg is installed (try_ripgrep returns first).
+        let dir = tmp("fallback");
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("src/a.rs"), "alpha NEEDLE one\nno\n").unwrap();
+        fs::write(dir.join("b.md"), "nothing\n").unwrap();
+        let out = grep_fallback(&dir, args("NEEDLE"), &[]).unwrap();
+        assert!(out.contains("src/a.rs:1:7:alpha NEEDLE one"), "{out}");
+        assert!(out.contains("1 matches in"), "{out}");
+
+        // max_matches truncation + the per-line cap marker.
+        fs::write(
+            dir.join("many.txt"),
+            "NEEDLE\nNEEDLE\nNEEDLE\nNEEDLE\n",
+        )
+        .unwrap();
+        let out = grep_fallback(
+            &dir,
+            GrepArgs {
+                max_matches: Some(2),
+                ..args("NEEDLE")
+            },
+            &[],
+        )
+        .unwrap();
+        assert!(out.contains("[truncated at 2 matches]"), "{out}");
+    }
+
+    #[test]
+    fn fallback_extra_root_and_skips_binary() {
+        let dir = tmp("fallback-root");
+        // The extra root must sit OUTSIDE the workdir — an inside path is
+        // in-scope without any registration.
+        let extra = std::env::temp_dir().join(format!(
+            "freeloop-grep-extra-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&extra);
+        fs::create_dir_all(&extra).unwrap();
+        fs::write(extra.join("e.txt"), "needle here\n").unwrap();
+        fs::write(dir.join("bin.dat"), b"no\0needle\n").unwrap();
+
+        let err = grep_fallback(
+            &dir,
+            GrepArgs {
+                path: Some(extra.to_string_lossy().into_owned()),
+                ..args("needle")
+            },
+            &[], // unregistered outside root is refused
+        )
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("path escapes workdir"), "{err:#}");
+
+        let out = grep_fallback(
+            &dir,
+            GrepArgs {
+                path: Some(extra.to_string_lossy().into_owned()),
+                ..args("needle")
+            },
+            std::slice::from_ref(&extra),
+        )
+        .unwrap();
+        assert!(out.contains("needle here"), "{out}");
+        // The binary file under the workdir is skipped (NUL byte).
+        let out = grep_fallback(&dir, args("needle"), &[]).unwrap();
+        assert!(out.contains("no matches for `needle`"), "{out}");
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&extra);
     }
 
     #[test]

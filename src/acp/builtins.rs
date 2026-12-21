@@ -409,4 +409,92 @@ mod tests {
         .unwrap();
         assert!(reply.starts_with("model: "), "got {reply}");
     }
+
+    #[tokio::test]
+    async fn compact_arms_cover_stub_focus_and_empty_digest() {
+        use crate::chat::ApiMessage;
+        let (dir, cfg, agent) = test_ctx("compact").await;
+        let b = |n: &str| dispatch(&format!("/{n}")).unwrap().0;
+
+        // Bare: nothing to compact on a fresh session.
+        let reply = run(b("compact"), "", Ctx { agent: &agent, workdir: &dir, cfg: &cfg })
+            .await
+            .unwrap();
+        assert!(reply.contains("nothing to compact"), "{reply}");
+
+        // Bare: stubs after pushing fat tool results.
+        for i in 0..8 {
+            agent.lock().await.api_history.push(ApiMessage::tool_result(
+                format!("id{i}"),
+                "read_file",
+                "x".repeat(400),
+            ));
+        }
+        let reply = run(b("compact"), "", Ctx { agent: &agent, workdir: &dir, cfg: &cfg })
+            .await
+            .unwrap();
+        assert!(reply.contains("compacted"), "{reply}");
+
+        // Focus with no digest yet — says so and queues nothing.
+        let reply = run(
+            b("compact"),
+            "the parser thread",
+            Ctx { agent: &agent, workdir: &dir, cfg: &cfg },
+        )
+        .await
+        .unwrap();
+        assert!(reply.contains("nothing to summarize"), "{reply}");
+        assert!(agent.lock().await.pending_summary.is_none());
+
+        // Focus with a digest — queues the stage-2 summary for the next prompt.
+        agent
+            .lock()
+            .await
+            .push_digest_fact("- asked: \"fix the parser\"".into());
+        let reply = run(
+            b("compact"),
+            "the parser thread",
+            Ctx { agent: &agent, workdir: &dir, cfg: &cfg },
+        )
+        .await
+        .unwrap();
+        assert!(reply.contains("focused rolling summary queued"), "{reply}");
+        let job = agent.lock().await.pending_summary.take().expect("queued");
+        assert_eq!(job.focus.as_deref(), Some("the parser thread"));
+        assert!(job.digest.contains("fix the parser"));
+    }
+
+    #[tokio::test]
+    async fn clear_and_memory_arms_run_agent_side() {
+        let (dir, cfg, agent) = test_ctx("clear-mem").await;
+        let b = |n: &str| dispatch(&format!("/{n}")).unwrap().0;
+
+        let reply = run(
+            b("clear"),
+            "",
+            Ctx { agent: &agent, workdir: &dir, cfg: &cfg },
+        )
+        .await
+        .unwrap();
+        assert!(reply.contains("context cleared"), "{reply}");
+        assert_eq!(agent.lock().await.api_context_len(), 1, "history reset to the prompt");
+
+        // Memory add/list round-trip through the global store.
+        let reply = run(
+            b("memory"),
+            "add test-note remember this",
+            Ctx { agent: &agent, workdir: &dir, cfg: &cfg },
+        )
+        .await
+        .unwrap();
+        assert!(reply.contains("memory added"), "{reply}");
+        let reply = run(
+            b("memory"),
+            "list",
+            Ctx { agent: &agent, workdir: &dir, cfg: &cfg },
+        )
+        .await
+        .unwrap();
+        assert!(reply.contains("remember this"), "{reply}");
+    }
 }

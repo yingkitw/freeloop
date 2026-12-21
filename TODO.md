@@ -665,6 +665,24 @@ round 11), Claude Code 2.1.353 (unchanged since round 10), opencode v2.6.6
 
 ### Tier A — shipped this session (2026-12-20)
 
+### Coverage pass 6 (2026-12-20 — attached to round 12)
+
+- Targeted sweep after the redaction batch: **`tools/grep.rs` 66.6% → 92.6%**
+  — the no-ripgrep fallback (`scan_file`, `display_root`, max-match truncation,
+  binary NUL skip, extra-root scoping) was unreachable through `grep` on
+  machines with `rg` installed; extracted `grep_fallback` (pure seam) and
+  tested it directly. Real finding: the fallback's outside-root error wording
+  is `path escapes workdir` — the test pins it.
+- **`acp/builtins.rs` 47.8% → 64.4%** — the round-11 compact-focus arm and the
+  `clear`/`memory` arms had no unit tests; `compact_arms_cover_stub_focus_and_empty_digest`
+  + `clear_and_memory_arms_run_agent_side` added (memory add goes project-scoped —
+  no real-home writes in tests).
+- Remaining sub-70% modules are integration-covered by design (`acp/*` e2e,
+  `exec.rs` spawned-binary e2e, `opencode/*` import e2e) or OS boundaries
+  (`clipboard`, `provider.rs` transport).
+- 646 lib tests (+6), coverage 81.89% total.
+
+
 **Tagged redaction write-back** (crush parity, file-scoped):
 
 - `tools/redact.rs` — placeholders now carry a deterministic 8-hex tag of the
