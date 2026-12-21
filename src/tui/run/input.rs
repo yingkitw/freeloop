@@ -317,7 +317,9 @@ fn handle_key(
             app.composer.cancel_browse();
             return submit_line(line, agent, app, kick_tx);
         }
-        KeyCode::Char('o') if app.input.is_empty() => {
+        // Ctrl+O toggles the focused tool block (plain `o` must type — it
+        // collides with the first letter of a message when input is empty).
+        KeyCode::Char('o') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             if let Some(idx) = app.focus_tool_msg_idx {
                 app.toggle_tool_expand(idx);
             }
@@ -616,17 +618,20 @@ mod tests {
     }
 
     #[test]
-    fn o_toggles_focused_tool_expand() {
+    fn ctrl_o_toggles_focused_tool_expand() {
         let (agent, mut app, cancel_tx, kick_tx) = harness();
         app.focus_tool_msg_idx = Some(3);
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::NONE);
+        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::CONTROL);
         assert!(app.expanded_tools.contains(&3));
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::NONE);
+        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::CONTROL);
         assert!(!app.expanded_tools.contains(&3));
-        // 'o' types normally once input has text.
-        app.input = "d".into();
+        // Plain 'o' types normally even with no input text (regression: it
+        // used to be swallowed by the empty-input expand binding).
         press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::NONE);
-        assert_eq!(app.input, "do");
+        assert_eq!(app.input, "o");
+        app.clear_input();
+        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::CONTROL);
+        assert!(app.expanded_tools.contains(&3));
     }
 
     #[test]

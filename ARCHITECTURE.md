@@ -114,7 +114,7 @@ Reference: [Codex `codex-rs/tui`](https://github.com/openai/codex/tree/main/code
 | Area | Implementation |
 |------|----------------|
 | Transcript | Markdown, syntect, Mermaid, **unified diff** for `write_file` / `patch_file`; **`[sys]`** via `tui/highlight/sys.rs` (not persisted) |
-| Tool calls | One `UiMessage` per call; collapse/expand via **`o`** or **click**; `FileDiffUi` on writes |
+| Tool calls | One `UiMessage` per call; collapse/expand via **`Ctrl+O`** or **click**; `FileDiffUi` on writes |
 | Theme | Shared palette `tui/theme/` (roles, diff +/-, code blocks) |
 | Composer | Multi-line input, **Ctrl+P/N** history (`tui/composer.rs`) |
 | Lifecycle | Busy spinner; **Esc / Ctrl+C** interrupt |

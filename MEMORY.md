@@ -148,7 +148,7 @@ _(Empty — add dated entries when you confirm behavior against live or fixture 
 ## Tool transcript UX (2026-11-14)
 
 - One `UiMessage::tool_result` per tool round-trip (`tool_call` metadata); legacy `→ name(...)` rows still render.
-- Expand/collapse: `App.expanded_tools`, key `o` (bottom-visible tool) or mouse click on tool line span (`tool_hit_spans` updated each draw).
+- Expand/collapse: `App.expanded_tools`, key `Ctrl+O` (bottom-visible tool) or mouse click on tool line span (`tool_hit_spans` updated each draw).
 - `execute_tool` returns `ToolOutcome { body, file_diff }`; API history gets `body` only; UI may attach `FileDiffUi`.
 
 ## patch_file (2026-11-14)
@@ -265,7 +265,7 @@ _(Empty — add dated entries when you confirm behavior against live or fixture 
 
 - `App.queued: VecDeque<String>` holds lines submitted while `RunState::Busy`; `tui/run/mod.rs::pump_queued` pops one per turn end (Done/Failed/Interrupted) and re-enters `submit_line` so slash commands still work on queued lines.
 - Interrupt keywords (`stop`/`wait`/`halt`, `is_interrupt_keyword`) are intercepted in `handle_key` *before* queueing — they set `cancel_tx` like Esc.
-- Gotcha: special `KeyCode::Char` arms (e.g. `'o'` tool-toggle) must sit *before* the generic `Char(c)` editing arm or they're unreachable.
+- Gotcha: special `KeyCode::Char` modifier arms (e.g. `Ctrl+O` tool-toggle) must sit *before* the generic `Char(c)` editing arm or they're unreachable. Plain letter keys on empty input that toggle UI state (the old `o` binding) swallow the first character of a typed message — bind modifier variants instead.
 
 ## Heal loop (2026-11-15)
 

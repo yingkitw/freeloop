@@ -71,7 +71,7 @@ freeloop --provider kimi --base-url https://api.moonshot.cn/v1
 - `Enter` — send message (supports multi-line input; **paste** multi-line with Cmd/Ctrl+V)
 - `Shift+Enter` or `Ctrl+J` — newline in the composer
 - `/copy` — copy the latest assistant reply to the clipboard (`/copy code` = last ``` fence only)
-- `/diff` — see everything the agent changed this session: one collapsed diff row per write, expand with `o`/click
+- `/diff` — see everything the agent changed this session: one collapsed diff row per write, expand with `Ctrl+O`/click
 - `/theme` — list or set color theme (`mocha`, `hc`; saved as `[tui]` in `config.toml`)
 - `Ctrl+P` / `Ctrl+N` — recall older / newer submitted prompts (Codex-style history)
 - `@path` — attach workdir files to the API message (`Tab` completes); `$skill-id` — attach a **skill** (`Tab` on `$` prefix); paths skip `.git` / `target` / `node_modules`
@@ -80,7 +80,7 @@ freeloop --provider kimi --base-url https://api.moonshot.cn/v1
 - **Keep typing while busy** — `Enter` queues the message (`queued N` in the status bar); it sends automatically when the turn finishes **and is injected mid-run at each tool-step boundary** (steering — course-correct a long tool loop without aborting). Interrupting restores queued lines to the composer instead of sending them
 - While a turn runs: spinner in header, chat title, status bar, and a progress row at the transcript bottom (`thinking` / `streaming…`)
 - `↑` / `↓` — scroll transcript when input is empty
-- `o` or **click** a tool block — expand/collapse tool call detail (name + short args when collapsed; full args/result when expanded)
+- `Ctrl+O` or **click** a tool block — expand/collapse tool call detail (name + short args when collapsed; full args/result when expanded)
 - `Ctrl+U` — clear input line
 - `PgUp` / `PgDn` — scroll by screen
 - `Home` / `End` — oldest / newest messages
@@ -92,11 +92,11 @@ freeloop --provider kimi --base-url https://api.moonshot.cn/v1
 - `.claude/commands/*.md` — project slash commands (`/name` sends the file body to the model, args appended)
 - Session header shows **version, provider, model, path:git-branch, context size (+ % of the model's window), API host**; `/status` prints full details and `/context` shows where the tokens sit (per-role breakdown, heaviest messages, current-turn real usage). A `turn · N calls · X in + Y out · Ns` line closes each turn (`/quiet` silences routine token lines)
 - The model never gets the full history: requests are windowed to the **last 12 user turns** and **~48k est tokens** (stored history stays intact for `/rewind`; `/context` shows `wire: X of Y turns`)
-- Transcript: **Markdown** (tables, bold/links/blockquotes), **syntect** code, **Mermaid** (real ASCII layout: boxed nodes + `▼`/`►` connectors for `flowchart TD`/`LR`), collapsible **tool** rows (mouse or `o`) that appear live (`◌ … running`) and show elapsed time, unified diff on **write/patch**; `[sys]` status lines use ▏ bars (live only — not saved in session JSON)
+- Transcript: **Markdown** (tables, bold/links/blockquotes), **syntect** code, **Mermaid** (real ASCII layout: boxed nodes + `▼`/`►` connectors for `flowchart TD`/`LR`), collapsible **tool** rows (mouse or `Ctrl+O`) that appear live (`◌ … running`) and show elapsed time, unified diff on **write/patch**; `[sys]` status lines use ▏ bars (live only — not saved in session JSON)
 - **Mouse wheel**, **↑/↓**, **PgUp/PgDn**, **Home/End** — scroll transcript (when the input line is empty)
 - **Drag-select + Cmd/Ctrl+C** — copy any transcript text (drags are left to the terminal, so selection always works)
 - **Terminal title** — window/tab shows `freeloop · dir[:branch]` and a `●` while the agent is working
-- **Click** a tool row or **`o`** — expand/collapse tool detail; **`/copy`** for clean clipboard text
+- **Click** a tool row or **`Ctrl+O`** — expand/collapse tool detail; **`/copy`** for clean clipboard text
 
 The agent can **read/write/patch files** (patch tolerates minor whitespace drift), **`grep`** (literal search in tree), **list directories**, **run shell commands** (64 KiB output cap per stream), **calculate arithmetic** without shell execution, and maintain a **`todo_write`** task list (`.freeloop/todos.json`) under the configured working directory (same privilege as your user). Reads may extend to extra directories via `--add-dir <path>` (repeatable) or `extra_read_dirs` in the global `config.toml` — **read-only**; writes stay confined to the workdir.
 
