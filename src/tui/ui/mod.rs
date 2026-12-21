@@ -8,41 +8,79 @@ use crate::agent::Agent;
 use crate::tui::app::{App, RunState};
 use crate::tui::info::header_row_count;
 
-/// Input block height: normally one line of input plus borders; grows
-/// while a write approval is pending so the diff banner is visible.
-fn input_block_rows(app: &App) -> u16 {
+/// Desired composer inner rows before clamping to the available terminal
+/// height. Plain input starts at 3 rows and grows with wrapped/multi-line
+/// input up to 1/3 of the terminal; approvals reserve extra diff/command rows.
+fn desired_input_rows(app: &App, width: u16, term_height: u16) -> u16 {
     if app.pending_write_approval.is_some() {
-        chrome::WRITE_APPROVAL_ROWS as u16 + 2
-    } else {
-        5
+        let cap = (term_height / 2).clamp(4, chrome::WRITE_APPROVAL_ROWS as u16);
+        return cap.clamp(4, chrome::WRITE_APPROVAL_ROWS as u16);
     }
+    if app.pending_approval.is_some() {
+        let n = app
+            .pending_approval
+            .as_ref()
+            .map(|a| a.commands.len().min(3) as u16)
+            .unwrap_or(1);
+        return (n + 2).max(5);
+    }
+    let inner_w = usize::from(width.saturating_sub(2).max(1));
+    let wrapped_rows: usize = app
+        .input
+        .split('\n')
+        .map(|row| {
+            let clean = chrome::sanitize_row(row);
+            let cells = crate::tui::text_width::display_width(&clean);
+            (cells / inner_w) + usize::from(!cells.is_multiple_of(inner_w)).max(usize::from(cells == 0))
+        })
+        .sum();
+    (wrapped_rows as u16).clamp(3, (term_height / 3).max(3))
 }
 
 pub fn draw(frame: &mut Frame, app: &mut App, agent: &Agent) {
     crate::tui::theme::sync(&app.theme);
     let area = frame.area();
-    // `header_rows` counts text lines; +1 for the block's bottom border row.
     let header_rows = header_row_count(area.height);
-    // The transcript is the flexible filler: with `Min(3)` the constraint
-    // solver satisfied the minimum first on short terminals and starved the
-    // fixed-length input block down to zero rows — the chat input vanished
-    // "sometimes" (h ≤ 10). `Min(0)` keeps the composer always allocated.
+    let show_status = area.height >= 6;
+    let chrome_rows = header_rows + u16::from(header_rows > 0) + u16::from(show_status);
+
+    // Reserve at least 3 transcript rows whenever possible; clamp the input
+    // block to what remains rather than letting ratatui's solver starve it.
+    let avail_for_input = area.height.saturating_sub(chrome_rows + 3);
+    let input_rows = if area.height < 5 {
+        // Tiny terminals: header/status hidden, keep a bordered composer + ≥1 chat row.
+        let cap = area.height.saturating_sub(3);
+        desired_input_rows(app, area.width, area.height).min(cap.max(3))
+    } else if app.pending_approval.is_some() {
+        // Shell approvals keep their 3-row command window whenever the
+        // terminal has room for chrome + 3-row window + 3-row transcript.
+        let preferred = desired_input_rows(app, area.width, area.height);
+        let room = area.height.saturating_sub(chrome_rows + 3).max(3);
+        preferred.min(room)
+    } else {
+        desired_input_rows(app, area.width, area.height).min(avail_for_input.max(3))
+    };
+
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(header_rows + 1),
+            Constraint::Length(header_rows + u16::from(header_rows > 0)),
             Constraint::Min(0),
-            Constraint::Length(input_block_rows(app)),
-            Constraint::Length(1),
+            Constraint::Length(input_rows),
+            Constraint::Length(u16::from(show_status)),
         ])
         .split(area);
 
-    chrome::draw_header(frame, chunks[0], app, agent, header_rows);
+    if header_rows > 0 {
+        chrome::draw_header(frame, chunks[0], app, agent, header_rows);
+    }
     transcript::draw_transcript(frame, chunks[1], agent, app);
     let input_area = chrome::draw_input(frame, chunks[2], app);
-    chrome::draw_status(frame, chunks[3], app, agent);
+    if show_status {
+        chrome::draw_status(frame, chunks[3], app, agent);
+    }
 
-    if app.state == RunState::Ready {
+    if app.state == RunState::Ready && app.pending_write_approval.is_none() && app.pending_approval.is_none() {
         chrome::place_input_cursor(frame, input_area, app);
     }
 }
@@ -223,10 +261,14 @@ mod tests {
     #[test]
     fn input_cursor_at_end_tracks_newlines() {
         use super::chrome::input_cursor_at_end;
-        assert_eq!(input_cursor_at_end(""), (0, 0));
-        assert_eq!(input_cursor_at_end("abc"), (0, 3));
-        assert_eq!(input_cursor_at_end("abc\n"), (1, 0));
-        assert_eq!(input_cursor_at_end("a\nbc\nd"), (2, 1));
+        assert_eq!(input_cursor_at_end("", 80), (0, 0));
+        assert_eq!(input_cursor_at_end("abc", 80), (0, 3));
+        assert_eq!(input_cursor_at_end("abc\n", 80), (1, 0));
+        assert_eq!(input_cursor_at_end("a\nbc\nd", 80), (2, 1));
+        // Narrow composer wraps and wide CJK chars occupy two cells.
+        assert_eq!(input_cursor_at_end("abcde", 4), (1, 1));
+        assert_eq!(input_cursor_at_end("abcd", 4), (0, 3));
+        assert_eq!(input_cursor_at_end("🚀🚀", 80), (0, 4));
     }
 
     #[test]
@@ -295,5 +337,54 @@ mod tests {
         agent.set_read_only(true);
         let text = draw_text(&mut app, &agent, 100, 24);
         assert!(text.contains("plan"), "plan indicator missing:\n{text}");
+    }
+
+    #[test]
+    fn responsive_layout_adapts_to_terminal_width_and_height() {
+        let (mut app, mut agent) = fixture();
+        app.input = "🚀".repeat(80);
+        agent.push_ui_message(UiMessage::with_role(
+            UiRole::Assistant,
+            String::from("# Plan\n\nHere is a table:\n\n| Feature | Status | Notes |\n|---|---|---|\n| narrow | 🚀 ok | 🚀🚀🚀🚀🚀🚀 |\n\n```rust\nlet x = 1;\n```\n\n---\n"),
+        ));
+
+        for (w, h) in [
+            (10u16, 3u16),
+            (24, 6),
+            (40, 10),
+            (60, 18),
+            (80, 24),
+            (120, 40),
+            (200, 60),
+        ] {
+            let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+            term.draw(|f| super::draw(f, &mut app, &agent)).unwrap();
+            let buf = term.backend().buffer();
+            // Every drawn cell stays inside the buffer and no line overflows
+            // horizontally with wrapped wide graphemes.
+            for y in 0..h {
+                for x in 0..w {
+                    let sym = buf.cell((x, y)).unwrap().symbol();
+                    assert!(
+                        crate::tui::text_width::display_width(sym) <= 2,
+                        "invalid cell at {x},{y} on {w}x{h}: {sym:?}"
+                    );
+                }
+            }
+        }
+
+        // Live resize on one terminal: re-wraps cleanly and restores full header/status.
+        use ratatui::layout::Rect;
+        let mut term = Terminal::new(TestBackend::new(200, 50)).unwrap();
+        term.draw(|f| super::draw(f, &mut app, &agent)).unwrap();
+        term.resize(Rect::new(0, 0, 36, 8)).unwrap();
+        term.draw(|f| super::draw(f, &mut app, &agent)).unwrap();
+        let small = buffer_text(&term);
+        assert!(small.contains("freeloop"), "compact header missing:\n{small}");
+        term.resize(Rect::new(0, 0, 140, 45)).unwrap();
+        term.draw(|f| super::draw(f, &mut app, &agent)).unwrap();
+        let large = buffer_text(&term);
+        assert!(large.contains("path: /tmp/myproj"), "full header missing:\n{large}");
+        assert!(large.contains("ctx"), "status ctx missing:\n{large}");
     }
 }

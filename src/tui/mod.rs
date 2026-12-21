@@ -8,6 +8,7 @@ mod run;
 mod composer;
 mod mentions;
 mod slash;
+mod text_width;
 mod ui;
 
 pub use app::{

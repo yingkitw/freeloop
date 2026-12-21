@@ -1,6 +1,6 @@
 use ratatui::text::{Line, Span};
 
-use super::wrap::wrap_plain_lines;
+use super::wrap::{wrap_code_lines, wrap_styled_lines};
 use crate::tui::theme;
 
 /// Transcript layout for `[sys]` / `UiRole::System` messages.
@@ -11,7 +11,7 @@ pub fn render_system_body(content: &str, width: usize) -> Vec<Line<'static>> {
     }
     let usable = width.saturating_sub(2).max(1);
     if !text.contains('\n') {
-        return vec![render_compact_sys(text, usable)];
+        return render_compact_sys(text, usable);
     }
     render_block_sys(text, usable)
 }
@@ -24,14 +24,23 @@ fn tag_sys() -> Span<'static> {
     Span::styled("sys ", theme::system_tag())
 }
 
-fn render_compact_sys(text: &str, width: usize) -> Line<'static> {
+fn render_compact_sys(text: &str, width: usize) -> Vec<Line<'static>> {
     let mut head = vec![bar(), tag_sys()];
-    head.extend(compact_content_spans(text));
-    let line = Line::from(head);
-    wrap_sys_line(line.clone(), width)
-        .into_iter()
-        .next()
-        .unwrap_or(line)
+    let body_width = width.saturating_sub(7).max(1);
+    let rows = wrap_styled_lines(vec![Line::from(compact_content_spans(text))], body_width);
+    let mut out = Vec::new();
+    for (i, row) in rows.into_iter().enumerate() {
+        head.clear();
+        head.push(bar());
+        if i == 0 {
+            head.push(tag_sys());
+        } else {
+            head.push(Span::raw("    "));
+        }
+        head.extend(row.spans);
+        out.push(Line::from(std::mem::take(&mut head)));
+    }
+    out
 }
 
 fn compact_content_spans(text: &str) -> Vec<Span<'static>> {
@@ -94,14 +103,12 @@ fn render_block_sys(text: &str, width: usize) -> Vec<Line<'static>> {
             continue;
         }
         let spans = highlight_sys_line(trimmed);
-        let wrapped = wrap_spans_to_width(&spans, body_width);
-        for (i, wspans) in wrapped.into_iter().enumerate() {
-            let mut row = vec![bar()];
-            if i > 0 {
-                row.push(Span::raw("  "));
-            }
-            row.extend(wspans);
-            out.push(Line::from(row));
+        // Preformatted wrap preserves indentation on `/help` and `/status`
+        // while hard-breaking long paths by display cell width.
+        for row in wrap_code_lines(vec![Line::from(spans)], body_width) {
+            let mut out_row = vec![bar(), Span::raw("  ")];
+            out_row.extend(row.spans);
+            out.push(Line::from(out_row));
         }
     }
     out
@@ -132,67 +139,7 @@ fn highlight_sys_line(line: &str) -> Vec<Span<'static>> {
     spans
 }
 
-fn wrap_sys_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
-    if width == 0 {
-        return vec![line];
-    }
-    let width = width.max(8);
-    let char_count: usize = line.spans.iter().map(|s| s.width()).sum();
-    if char_count <= width {
-        return vec![line];
-    }
-    // Fallback: plain wrap entire line as one style
-    let plain: String = line
-        .spans
-        .iter()
-        .map(|s| s.content.as_ref())
-        .collect();
-    wrap_plain_lines(&plain, width, theme::body_muted())
-        .into_iter()
-        .map(|l| {
-            let mut spans = vec![bar(), tag_sys()];
-            spans.extend(l.spans);
-            Line::from(spans)
-        })
-        .collect()
-}
 
-fn wrap_spans_to_width(spans: &[Span<'static>], width: usize) -> Vec<Vec<Span<'static>>> {
-    if width == 0 {
-        return vec![spans.to_vec()];
-    }
-    let mut rows: Vec<Vec<Span<'static>>> = Vec::new();
-    let mut current: Vec<Span<'static>> = Vec::new();
-    let mut col = 0usize;
-
-    for span in spans {
-        for word in split_span_words(span) {
-            let w = word.content.chars().count();
-            if col > 0 && col + w > width {
-                rows.push(std::mem::take(&mut current));
-                col = 0;
-            }
-            col += w;
-            current.push(word);
-        }
-    }
-    if !current.is_empty() {
-        rows.push(current);
-    }
-    if rows.is_empty() {
-        rows.push(Vec::new());
-    }
-    rows
-}
-
-fn split_span_words(span: &Span<'static>) -> Vec<Span<'static>> {
-    let style = span.style;
-    let mut out = Vec::new();
-    for piece in span.content.split_whitespace() {
-        out.push(Span::styled(format!("{piece} "), style));
-    }
-    out
-}
 
 #[cfg(test)]
 mod tests {

@@ -1,5 +1,9 @@
 use crate::config::{AppConfig, Provider, config_path};
 use crate::tui::app::{App, RunState};
+use crate::tui::text_width::{
+    display_width, graphemes, truncate_end as cell_truncate_end,
+    truncate_middle as cell_truncate_middle,
+};
 
 pub fn provider_name(p: Provider) -> &'static str {
     match p {
@@ -66,40 +70,57 @@ pub fn session_details(cfg: &AppConfig, api_messages: usize, state: &str) -> Str
     )
 }
 
-/// Two-line header: identity + path/context (truncated to `width` chars per line).
+/// Two-line header: identity + path/context, each fitted to `width` display
+/// columns (middle-truncating the path before touching the right-hand facts).
 pub fn header_lines(cfg: &AppConfig, context_usage: &str, app: &App, width: u16) -> [String; 2] {
     let w = usize::from(width.max(1));
     let state_label = match app.state {
         RunState::Ready => "ready".into(),
         RunState::Busy => app.busy_label(),
     };
-    let line1 = truncate_end(
-        &format!(
-            "freeloop {} · {} · {} · {}",
-            env!("CARGO_PKG_VERSION"),
-            provider_name(cfg.provider),
-            cfg.model,
-            state_label,
-        ),
-        w,
+    let state = if w < 50 && app.state == RunState::Ready {
+        "rdy".to_string()
+    } else {
+        state_label
+    };
+    let full1 = format!(
+        "freeloop {} · {} · {} · {}",
+        env!("CARGO_PKG_VERSION"),
+        provider_name(cfg.provider),
+        cfg.model,
+        state,
     );
+    let line1 = if display_width(&full1) <= w {
+        full1
+    } else {
+        truncate_end(
+            &format!("fl · {} · {} · {}", provider_name(cfg.provider), cfg.model, state),
+            w,
+        )
+    };
     let api_host = api_host_label(&cfg.base_url);
-    let path = cfg.workdir.display().to_string();
-    let path_short = truncate_middle(&path, w.saturating_sub(24).max(16));
     let branch = app
         .git_branch
         .as_deref()
         .map(|b| format!(":{b}"))
         .unwrap_or_default();
-    let line2 = truncate_end(
-        &format!("path: {path_short}{branch} · {context_usage} · {api_host}"),
-        w,
-    );
+    let tail = format!("{branch} · {context_usage} · {api_host}");
+    let path = cfg.workdir.display().to_string();
+    let path_budget = w.saturating_sub(display_width("path: ") + display_width(&tail));
+    let line2 = if path_budget >= 8 {
+        let path = cell_truncate_middle(&path, path_budget);
+        truncate_end(&format!("path: {path}{tail}"), w)
+    } else {
+        truncate_end(&format!("{}{}", truncate_end(&path, w.saturating_sub(display_width(&tail) + 3)), tail), w)
+    };
     [line1, line2]
 }
 
 pub fn header_compact(cfg: &AppConfig, context_usage: &str, app: &App, width: u16) -> String {
     let w = usize::from(width.max(1));
+    if w <= 12 {
+        return truncate_end("freeloop", w);
+    }
     let state_label = match app.state {
         RunState::Ready => "ready".into(),
         RunState::Busy => app.busy_label(),
@@ -109,27 +130,41 @@ pub fn header_compact(cfg: &AppConfig, context_usage: &str, app: &App, width: u1
         .as_deref()
         .map(|b| format!(":{b}"))
         .unwrap_or_default();
+    let path_budget = (w / 3).clamp(6, 20);
     let path_branch = format!(
         "{}{branch}",
-        truncate_middle(&cfg.workdir.display().to_string(), 20)
+        cell_truncate_middle(&cfg.workdir.display().to_string(), path_budget)
     );
-    truncate_end(
-        &format!(
-            "freeloop · {} · {} · {} · {} · {}",
-            provider_name(cfg.provider),
-            cfg.model,
-            state_label,
-            context_usage,
-            path_branch,
-        ),
-        w,
-    )
+    let compact = format!(
+        "freeloop · {} · {} · {} · {} · {}",
+        provider_name(cfg.provider),
+        cfg.model,
+        state_label,
+        context_usage,
+        path_branch,
+    );
+    if display_width(&compact) <= w {
+        return compact;
+    }
+    // Below 60 columns drop the provider/model pair so state + context + path survive.
+    let short = format!(
+        "fl · {} · {} · {}",
+        state_label, context_usage, path_branch
+    );
+    truncate_end(&short, w)
 }
 
-/// Header text lines — 1 (compact) below 22 rows, else 2 (title + `path:`).
-/// The caller must add one more row for the header block's bottom border.
+/// Header text lines — 0 (hidden) on tiny terminals, 1 (compact) below 22
+/// rows, else 2 (title + `path:`). The caller adds one bottom-border row
+/// only when `rows > 0`.
 pub fn header_row_count(term_height: u16) -> u16 {
-    if term_height < 22 { 1 } else { 2 }
+    if term_height < 8 {
+        0
+    } else if term_height < 22 {
+        1
+    } else {
+        2
+    }
 }
 
 fn api_host_label(base_url: &str) -> String {
@@ -142,26 +177,21 @@ fn api_host_label(base_url: &str) -> String {
 }
 
 pub fn truncate_end(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let head: String = s.chars().take(max.saturating_sub(1)).collect();
-    format!("{head}…")
+    cell_truncate_end(&crate::tools::shell::strip_ansi(s), max)
 }
 
 pub fn truncate_middle(s: &str, max: usize) -> String {
-    let n = s.chars().count();
-    if n <= max {
-        return s.to_string();
-    }
-    if max <= 3 {
-        return "…".repeat(max);
-    }
-    let left = (max - 1) / 2;
-    let right = max - 1 - left;
-    let start: String = s.chars().take(left).collect();
-    let end: String = s.chars().skip(n - right).collect();
-    format!("{start}…{end}")
+    cell_truncate_middle(s, max)
+}
+
+/// Single-line title/label fitted to `max_cols` display cells (control bytes
+/// stripped, ANSI removed, middle ellipsis).
+pub fn fit_label(s: &str, max_cols: usize) -> String {
+    let clean = crate::tools::shell::strip_ansi(s);
+    let clean: String = graphemes(&clean)
+        .filter(|g| !g.chars().all(char::is_control))
+        .collect();
+    truncate_middle(&clean, max_cols)
 }
 
 /// Current git branch for the header path label (`work:main`). Reads
@@ -234,9 +264,17 @@ mod tests {
 
     #[test]
     fn row_count_threshold() {
+        assert_eq!(header_row_count(7), 0);
+        assert_eq!(header_row_count(8), 1);
         assert_eq!(header_row_count(21), 1);
         assert_eq!(header_row_count(22), 2);
         assert_eq!(header_row_count(80), 2);
+    }
+
+    #[test]
+    fn truncation_respects_display_cells() {
+        assert_eq!(truncate_end("你好世界", 5), "你好…");
+        assert_eq!(crate::tui::text_width::display_width(&truncate_middle("abcdef", 5)), 5);
     }
 
     #[test]

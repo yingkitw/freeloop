@@ -135,11 +135,16 @@ fn transcript_lines(
     // Empty state: a brand-new session gets one line of orientation — the
     // primary action, where help lives, and the interrupt affordance.
     if messages.is_empty() {
-        lines.push(Line::from(Span::styled(
+        let orientation = if width < 40 {
+            "type a task · Enter send · /help"
+        } else {
             "type a task and press Enter — /help lists commands · Esc interrupts a busy run"
-                .to_string(),
+        };
+        lines.extend(crate::tui::highlight::wrap::wrap_plain_lines(
+            orientation,
+            width,
             theme::body_muted(),
-        )));
+        ));
         return (lines, tool_spans);
     }
     for (idx, m) in messages.iter().enumerate() {
@@ -216,39 +221,37 @@ fn render_tool_block(
         theme::tool_header(expanded),
     )];
     // One-line call summary stays in the header expanded or collapsed.
-    if let Some(fd) = &m.file_diff {
-        header.push(Span::styled(
-            format!(
-                "{} +{} −{}",
-                crate::tools::shell::strip_ansi(&fd.path),
-                fd.lines_added,
-                fd.lines_removed
-            ),
-            Style::default().fg(theme::active().tool_args),
-        ));
+    let summary = if let Some(fd) = &m.file_diff {
+        format!(
+            "{} +{} −{}",
+            crate::tools::shell::strip_ansi(&fd.path),
+            fd.lines_added,
+            fd.lines_removed
+        )
     } else {
-        header.push(Span::styled(
-            truncate_inline(&tc.arguments, 72),
-            Style::default().fg(theme::active().tool_args),
-        ));
-    }
+        truncate_inline(&tc.arguments, 72)
+    };
+    header.push(Span::styled(
+        summary,
+        Style::default().fg(theme::active().tool_args),
+    ));
     if let Some(ms) = m.elapsed_ms {
         header.push(Span::styled(
             format!(" · {}", crate::chat::fmt_elapsed(ms)),
             Style::default().fg(theme::active().tool_args),
         ));
     }
-    header.push(Span::styled(
-        if m.pending {
-            "  running…"
-        } else if expanded {
-            "  (click or o collapse)"
-        } else {
-            "  (click or o expand)"
-        },
-        theme::hint(),
-    ));
-    lines.push(Line::from(header));
+    let action = if m.pending {
+        "  running…"
+    } else if width < 48 {
+        if expanded { "  [−]" } else { "  [+]" }
+    } else if expanded {
+        "  (click or o collapse)"
+    } else {
+        "  (click or o expand)"
+    };
+    header.push(Span::styled(action, theme::hint()));
+    lines.extend(crate::tui::highlight::wrap::wrap_styled_lines(vec![Line::from(header)], width));
     if expanded {
         lines.push(Line::from(Span::styled(
             "arguments:",
@@ -406,14 +409,14 @@ mod tests {
     #[test]
     fn empty_transcript_shows_first_run_orientation() {
         let app = App::new(crate::config::AppConfig::test());
-        let (lines, _) = transcript_lines(&[], 80, &app);
+        let (lines, _) = transcript_lines(&[], 120, &app);
         assert_eq!(lines.len(), 1, "one muted orientation line");
         assert!(lines[0]
             .spans[0]
             .content
             .contains("/help lists commands"));
         assert_eq!(
-            lines[0].spans[0].style.fg,
+            lines[0].style.fg,
             Some(theme::active().muted),
             "orientation stays quiet once the conversation starts"
         );

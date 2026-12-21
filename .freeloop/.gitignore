@@ -1,0 +1,5 @@
+audit.log*
+backups/
+todos.json
+memory.json
+background/

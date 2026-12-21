@@ -170,7 +170,7 @@ pub(crate) fn render_markdown(content: &str, width: usize, base: Style) -> Vec<L
             }
             Event::Rule => {
                 out.flush_paragraph();
-                let rule = "─".repeat(width.clamp(8, 48));
+                let rule = "─".repeat(width.clamp(1, 48));
                 out.out.push(Line::styled(rule, theme::border()));
             }
             Event::Html(_) | Event::InlineHtml(_) => {}
@@ -318,10 +318,44 @@ impl MdLines {
         if cols == 0 {
             return;
         }
+        // Chrome costs `3 * cols + 1` cells (`│ a │ b │`). Fit the table
+        // inside `self.width` by capping column widths; below 16 cells fall
+        // back to stacked `key: value` rows so narrow panes stay readable.
+        if self.width < 16 {
+            for (idx, row) in rows.iter().enumerate() {
+                let style = if idx < head_count {
+                    self.base.add_modifier(Modifier::BOLD)
+                } else {
+                    theme::body_muted()
+                };
+                let text = (0..cols)
+                    .map(|i| row.get(i).map(String::as_str).unwrap_or(""))
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                self.out.extend(wrap_styled_lines(
+                    vec![Line::styled(text, style)],
+                    self.width,
+                ));
+            }
+            self.out.push(Line::from(""));
+            return;
+        }
+        let chrome_cols = 3 * cols + 1;
+        let avail = self.width.saturating_sub(chrome_cols).max(cols * 2);
+        let per_col_cap = (avail / cols).clamp(2, 28);
         let mut widths = vec![2usize; cols];
         for row in &rows {
             for (i, cell) in row.iter().enumerate() {
-                widths[i] = widths[i].max(cell.chars().count().min(28));
+                widths[i] = widths[i].max(crate::tui::text_width::display_width(cell).min(per_col_cap));
+            }
+        }
+        // If equal caps still exceed `avail`, trim widest columns round-robin.
+        while widths.iter().sum::<usize>() > avail {
+            if let Some((i, _)) = widths.iter().enumerate().filter(|(_, w)| **w > 2).max_by_key(|(_, w)| **w) {
+                widths[i] -= 1;
+            } else {
+                break;
             }
         }
         for (idx, row) in rows.iter().enumerate() {
@@ -373,11 +407,16 @@ fn is_alignment_row(row: &[String]) -> bool {
 }
 
 fn pad_display_cell(text: &str, width: usize) -> String {
-    let n = text.chars().count();
+    use crate::tui::text_width::{display_width, graphemes, truncate_end};
+    let n = display_width(text);
     if n > width {
-        let end: String = text.chars().take(width.saturating_sub(1)).collect();
-        format!("{end}…")
+        truncate_end(text, width)
     } else {
-        format!("{text}{}", " ".repeat(width - n))
+        let mut out = String::new();
+        for g in graphemes(text) {
+            out.push_str(g);
+        }
+        out.push_str(&" ".repeat(width - n));
+        out
     }
 }

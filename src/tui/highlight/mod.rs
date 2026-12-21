@@ -5,7 +5,7 @@ mod sys;
 pub use diff::{collapse_diff_preview, render_unified_diff};
 mod mermaid;
 mod syntect;
-mod wrap;
+pub(crate) mod wrap;
 
 use ratatui::style::{Modifier, Style};
 use crate::tui::theme;

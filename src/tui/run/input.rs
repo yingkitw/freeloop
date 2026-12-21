@@ -179,6 +179,16 @@ pub(crate) fn handle_crossterm_event(
             }
             Ok(InputAction::Continue)
         }
+        Event::Resize(_, _) => {
+            // Ratatui's `draw` autoresizes the backend buffer, but the
+            // width-keyed transcript cache and viewport clamp must be
+            // invalidated immediately on SIGWINCH so wrapped lines, cursor
+            // position, and mouse hit-spans recompute on the next frame.
+            app.transcript_cache = None;
+            app.tool_hit_spans.clear();
+            app.focus_tool_msg_idx = None;
+            Ok(InputAction::Continue)
+        }
         _ => Ok(InputAction::Continue),
     }
 }

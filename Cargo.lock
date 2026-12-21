@@ -620,6 +620,8 @@ dependencies = [
  "syntect",
  "tokio",
  "toml",
+ "unicode-segmentation",
+ "unicode-width",
 ]
 
 [[package]]

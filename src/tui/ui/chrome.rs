@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use ratatui::Frame;
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
@@ -9,10 +9,11 @@ use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use crate::agent::{Agent, context_usage_text};
 use crate::tui::app::{App, RunState};
 use crate::tui::theme;
-use crate::tui::info::{header_compact, header_lines};
+use crate::tui::info::{fit_label, header_compact, header_lines};
 use crate::skills::skill_hint;
 use crate::tui::mentions::mention_hint;
 use crate::tui::slash::{is_slash_input, slash_command_hint};
+use crate::tui::text_width::{display_width, input_cursor_pos, sanitize_input_row};
 
 pub fn draw_header(frame: &mut Frame, area: Rect, app: &App, agent: &Agent, rows: u16) {
     let state_style = if app.state == RunState::Busy {
@@ -45,28 +46,62 @@ pub fn draw_header(frame: &mut Frame, area: Rect, app: &App, agent: &Agent, rows
 
 /// Returns the inner rect of the input block for cursor placement.
 /// Busy input-block title — affordance truth plus a live queued count.
-pub fn busy_input_title(queued: usize, spinner: &str) -> String {
-    if queued > 0 {
+pub fn busy_input_title(queued: usize, spinner: &str, max_cols: usize) -> String {
+    if max_cols <= 1 {
+        return String::new();
+    }
+    let full = if queued > 0 {
         format!(" {spinner} {queued} queued · Enter steers ")
     } else {
         format!(" {spinner} input · type to steer ")
+    };
+    if display_width(&full) <= max_cols {
+        return full;
+    }
+    let short = if queued > 0 {
+        format!(" {spinner} {queued} queued ")
+    } else {
+        format!(" {spinner} input ")
+    };
+    if display_width(&short) <= max_cols {
+        short
+    } else {
+        crate::tui::info::truncate_end(&short, max_cols)
     }
 }
 
 pub fn draw_input(frame: &mut Frame, area: Rect, app: &App) -> Rect {
     let busy_input_title = if app.state == RunState::Busy {
-        busy_input_title(app.queued.lock().unwrap().len(), app.busy_spinner())
+        busy_input_title(
+            app.queued.lock().unwrap().len(),
+            app.busy_spinner(),
+            usize::from(area.width),
+        )
     } else {
         String::new()
     };
-    let title: Cow<'_, str> = if app.pending_approval.is_some() {
-        Cow::Borrowed(" approve shell — y/n ")
+    let raw_title: Cow<'_, str> = if app.pending_approval.is_some() {
+        if app.pending_write_approval.is_some() {
+            // `draw` keeps write approvals above shell approvals — never
+            // show a shell-only `y/n` prompt over a three-way write banner.
+            Cow::Borrowed(" approve write — y/n/a ")
+        } else {
+            Cow::Borrowed(" approve shell — y/n ")
+        }
     } else if app.state == RunState::Busy {
         Cow::Owned(busy_input_title)
     } else if is_slash_input(&app.input) {
         Cow::Borrowed(" command ")
     } else {
         Cow::Borrowed(" input ")
+    };
+    let max_title = usize::from(area.width.saturating_sub(2));
+    let title: Cow<'_, str> = if raw_title.is_empty() || max_title < 4 {
+        Cow::Borrowed("")
+    } else if display_width(&raw_title) > max_title {
+        Cow::Owned(fit_label(&raw_title, max_title))
+    } else {
+        raw_title
     };
     let block = Block::default()
         .title(title)
@@ -79,39 +114,47 @@ pub fn draw_input(frame: &mut Frame, area: Rect, app: &App) -> Rect {
     let inner = block.inner(area);
 
     let input_lines: Vec<Line> = if let Some(ref ap) = app.pending_write_approval {
-        write_approval_lines(ap, inner.width as usize)
+        write_approval_lines(ap, inner.width as usize, inner.height as usize)
     } else if let Some(ref ap) = app.pending_approval {
-        // Inner height fits ~3 command lines; the last visible row is
-        // reserved for the overflow summary — otherwise `… +N more` renders
-        // as row 4 and gets clipped by the block, invisible to the user
-        // (found by coverage pass: the branch ran, the pixels never did).
-        const MAX_APPROVAL_LINES: usize = 3;
-        let overflow = ap.commands.len() > MAX_APPROVAL_LINES;
-        let take = if overflow { MAX_APPROVAL_LINES - 1 } else { MAX_APPROVAL_LINES };
-        let mut rows: Vec<Line> = ap
-            .commands
-            .iter()
-            .take(take)
-            .map(|c| Line::from(Span::styled(crate::tools::shell::escape_controls(c), theme::busy())))
-            .collect();
-        if overflow {
-            rows.push(Line::from(Span::styled(
-                format!("… +{} more", ap.commands.len() - take),
+        // Reserve the last visible row for the overflow summary — otherwise
+        // `… +N more` renders below the fold, invisible to the user.
+        let max_rows = usize::from(inner.height).max(1);
+        if max_rows == 1 {
+            // Degenerate 1-row approval box: surface the first command.
+            vec![Line::from(Span::styled(
+                ap.commands.first().map(|c| crate::tools::shell::escape_controls(c)).unwrap_or_default(),
                 theme::busy(),
-            )));
+            ))]
+        } else {
+            let overflow = ap.commands.len() > max_rows;
+            let take = if overflow { max_rows - 1 } else { max_rows };
+            let mut rows: Vec<Line> = ap
+                .commands
+                .iter()
+                .take(take)
+                .map(|c| Line::from(Span::styled(crate::tools::shell::escape_controls(c), theme::busy())))
+                .collect();
+            if overflow {
+                rows.push(Line::from(Span::styled(
+                    format!("… +{} more", ap.commands.len() - take),
+                    theme::busy(),
+                )));
+            }
+            rows
         }
-        rows
     } else if app.input.is_empty() && app.state == RunState::Ready {
-        vec![Line::from(vec![Span::styled(
-            "Message…  Enter send · @ file · $ skill · Tab complete · / commands",
-            theme::hint(),
-        )])]
+        let hint = if inner.width < 44 {
+            "Message…  Enter send · /help"
+        } else {
+            "Message…  Enter send · @ file · $ skill · Tab complete · / commands"
+        };
+        vec![Line::from(vec![Span::styled(hint, theme::hint())])]
     } else if app.input.is_empty() {
         vec![Line::from("")]
     } else {
         app.input
             .split('\n')
-            .map(|row| Line::from(row.to_string()))
+            .map(|row| Line::from(sanitize_input_row(row)))
             .collect()
     };
 
@@ -140,62 +183,61 @@ pub(crate) const WRITE_APPROVAL_ROWS: usize = 12;
 /// Multi-file batches show the first file's diff — the GUI permission
 /// banner is the full-fidelity surface; the counts keep every other
 /// file's blast radius visible.
-fn write_approval_lines(ap: &crate::tui::WriteApproval, width: usize) -> Vec<Line<'static>> {
+fn write_approval_lines(
+    ap: &crate::tui::WriteApproval,
+    width: usize,
+    max_rows: usize,
+) -> Vec<Line<'static>> {
+    if max_rows == 0 {
+        return Vec::new();
+    }
     let mut rows: Vec<Line<'static>> = Vec::new();
-    for p in ap.previews.iter().take(3) {
+    let max_files = if max_rows == 1 { 0 } else { ap.previews.len().min(3).min(max_rows) };
+    for p in ap.previews.iter().take(max_files) {
         let counts = match &p.content {
             Some(c) => format!(" (+{} −{})", c.diff.lines_added, c.diff.lines_removed),
             None => String::new(),
         };
-        rows.push(Line::from(Span::styled(
-            crate::tools::shell::escape_controls(&format!("{}{counts}", p.label)),
-            theme::busy(),
-        )));
+        let label = fit_label(&crate::tools::shell::escape_controls(&format!("{}{counts}", p.label)), width);
+        rows.push(Line::from(Span::styled(label, theme::busy())));
     }
-    if ap.previews.len() > 3 {
+    if ap.previews.len() > max_files && rows.len() < max_rows && max_rows > 1 {
         rows.push(Line::from(Span::styled(
-            format!("… +{} more files", ap.previews.len() - 3),
+            format!("… +{} more files", ap.previews.len() - max_files),
             theme::busy(),
         )));
     }
     if let Some(content) = ap.previews.iter().find_map(|p| p.content.as_ref()) {
-        let budget = WRITE_APPROVAL_ROWS.saturating_sub(rows.len());
-        let diff_lines = crate::tui::highlight::render_unified_diff(&content.diff.unified, width);
-        let take = diff_lines.len().min(budget.saturating_sub(1));
-        rows.extend(diff_lines.into_iter().take(take));
-        if take < content.diff.unified.lines().count() {
-            rows.push(Line::from(Span::styled("… diff truncated".to_string(), theme::hint())));
+        let budget = max_rows.min(WRITE_APPROVAL_ROWS).saturating_sub(rows.len());
+        if budget > 0 {
+            let diff_lines = crate::tui::highlight::render_unified_diff(&content.diff.unified, width);
+            let take = diff_lines.len().min(budget.saturating_sub(1));
+            let truncated = take < diff_lines.len();
+            rows.extend(diff_lines.into_iter().take(take));
+            if truncated && rows.len() < max_rows {
+                rows.push(Line::from(Span::styled("… diff truncated".to_string(), theme::hint())));
+            }
         }
     }
-    rows.truncate(WRITE_APPROVAL_ROWS);
+    rows.truncate(max_rows.min(WRITE_APPROVAL_ROWS));
     rows
 }
 
 pub fn place_input_cursor(frame: &mut Frame, inner: Rect, app: &App) {
-    let (row, col) = input_cursor_at_end(&app.input);
-    let x = inner
-        .x
-        .saturating_add((col as u16).min(inner.width.saturating_sub(1)));
-    let y = inner
-        .y
-        .saturating_add((row as u16).min(inner.height.saturating_sub(1)));
-    frame.set_cursor_position(Position::new(x, y));
+    frame.set_cursor_position(input_cursor_pos(&app.input, inner));
 }
 
-pub(crate) fn input_cursor_at_end(input: &str) -> (usize, usize) {
-    if input.is_empty() {
-        return (0, 0);
-    }
-    if input.ends_with('\n') {
-        let row = input.chars().filter(|c| *c == '\n').count();
-        return (row, 0);
-    }
-    let row = input.matches('\n').count();
-    let col = input
-        .rsplit_once('\n')
-        .map(|(_, tail)| tail.chars().count())
-        .unwrap_or_else(|| input.chars().count());
-    (row, col)
+pub(crate) fn sanitize_row(row: &str) -> String {
+    sanitize_input_row(row)
+}
+
+#[cfg(test)]
+pub(crate) fn input_cursor_at_end(input: &str, width: u16) -> (usize, usize) {
+    let pos = input_cursor_pos(
+        input,
+        Rect::new(0, 0, width.max(1), u16::MAX),
+    );
+    (usize::from(pos.y), usize::from(pos.x))
 }
 
 pub fn draw_status(frame: &mut Frame, area: Rect, app: &App, agent: &Agent) {
@@ -237,6 +279,7 @@ pub fn draw_status(frame: &mut Frame, area: Rect, app: &App, agent: &Agent) {
         format!(" · {ids}")
     };
     let plan = if agent.read_only() { " · plan" } else { "" };
+    let w = usize::from(area.width);
     let hint = if app.state == RunState::Ready {
         // An error/notice set on Ready (failed turn, slash error) outranks
         // the hint chain — the style already flags it, the text must too.
@@ -249,21 +292,65 @@ pub fn draw_status(frame: &mut Frame, area: Rect, app: &App, agent: &Agent) {
         } else if let Some(skill) = skill_hint(&app.input, &app.skill_catalog) {
             skill
         } else if !app.input.is_empty() {
-            "Enter send · Esc clear · Ctrl+U clear".into()
+            if w >= 40 {
+                "Enter send · Esc clear · Ctrl+U clear".into()
+            } else {
+                "Enter send · Esc clear".into()
+            }
         } else if app.scroll > 0 {
-            format!("↑{} scrolled · End latest · /help · q quit", app.scroll)
-        } else {
+            if w >= 80 {
+                format!("↑{} scrolled · End latest · /help · q quit", app.scroll)
+            } else {
+                format!("↑{} scrolled · End latest", app.scroll)
+            }
+        } else if w >= 72 {
             "↑↓ scroll · click/o tool detail · /help · q quit".into()
+        } else if w >= 40 {
+            "↑↓ scroll · /help · q quit".into()
+        } else {
+            "/help · q quit".into()
         }
-    } else {
+    } else if w >= 60 {
         format!("{} · Esc or Ctrl+C stop", app.busy_label())
+    } else {
+        app.busy_label()
+    };
+    // Progressive degradation keeps `ctx` and the hint legible on narrow
+    // terminals instead of truncating the whole line at the right edge.
+    let mut indicators = String::new();
+    if w >= 12 {
+        indicators.push_str(&ctx);
+    }
+    if w >= 84 {
+        indicators.push_str(&files);
+        indicators.push_str(&skills);
+    } else if w >= 60 {
+        if !changed.is_empty() {
+            indicators.push_str(&format!(" · Δ {}", changed.len()));
+        }
+        if !agent.turn_skills().is_empty() {
+            indicators.push_str(&format!(" · ${}", agent.turn_skills().len()));
+        }
+    }
+    indicators.push_str(plan);
+    let full = if indicators.is_empty() {
+        hint
+    } else if hint.is_empty() {
+        indicators
+    } else if display_width(&hint) + display_width(&indicators) + 3 <= w
+        || display_width(&indicators) + 3 < w / 2
+    {
+        format!("{indicators} · {hint}")
+    } else {
+        let room = w.saturating_sub(display_width(&indicators) + 3);
+        if room >= 8 {
+            format!("{indicators} · {}", crate::tui::info::truncate_end(&hint, room))
+        } else {
+            indicators
+        }
     };
     // `hint` and the Δ-file names can carry model/repo-controlled text —
     // escape controls so nothing reaches the terminal or forges rows.
-    let text = crate::tui::info::truncate_end(
-        &format!("{ctx}{files}{skills}{plan} · {hint}"),
-        usize::from(area.width.max(1)),
-    );
-    let text = crate::tools::shell::escape_controls(&text);
+    let text = crate::tools::shell::escape_controls(&crate::tui::info::truncate_end(&full, w));
     frame.render_widget(Paragraph::new(text).style(style), area);
 }
