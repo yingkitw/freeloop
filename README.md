@@ -5,7 +5,10 @@ A minimal terminal coding agent inspired by pi / opencode. Single Rust binary, O
 ## Install
 
 ```bash
-# Full binary (default: TUI + ACP v1/v2 + syntect) — ~4.8 MB
+# From crates.io — full binary (default: TUI + ACP v1/v2 + syntect) — ~4.8 MB
+cargo install freeloop
+
+# Or from source:
 cargo install --path .
 
 # TUI + syntect without ACP — ~4.0 MB

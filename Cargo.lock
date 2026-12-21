@@ -603,7 +603,7 @@ checksum = "0909316e0997d817f07e0e8819f5d8738887c811ba1e7d858ede1d1a0628c2e0"
 
 [[package]]
 name = "freeloop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
