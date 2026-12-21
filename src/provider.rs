@@ -37,9 +37,11 @@ pub fn is_interrupted(err: &anyhow::Error) -> bool {
 
 /// A quota/billing failure is terminal — the non-stream fallback would get
 /// the same answer, so it must not spend the request. `{err:#}` walks the
-/// context chain — callers wrap the raw marker in their own context.
+/// context chain — callers wrap the raw marker in their own context. The
+/// same phrase family classifies the raw provider body at the retry layer
+/// (`http::billing_exhausted`) and the surfaced error text here.
 fn is_quota_err(err: &anyhow::Error) -> bool {
-    format!("{err:#}").contains("insufficient_quota")
+    http::billing_exhausted(&format!("{err:#}"))
 }
 
 /// The provider rejected the request because the model's context window is

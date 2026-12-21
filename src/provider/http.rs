@@ -66,10 +66,19 @@ pub fn retriable_status(status: StatusCode) -> bool {
     matches!(status.as_u16(), 429 | 500 | 502 | 503 | 504)
 }
 
-/// `insufficient_quota` is a billing failure, not congestion — every retry
-/// would get the same answer, so don't spend the backoff (codex #6340 parity).
-fn quota_exhausted(body: &str) -> bool {
-    body.contains("insufficient_quota")
+/// A billing exhaustion is not congestion — every retry would get the same
+/// answer, so don't spend the backoff (codex #6340 parity). Wording differs
+/// per provider: OpenAI sends the `insufficient_quota` error code, Z.AI/GLM
+/// 429s with `Invoking LLM failed due to insufficient balance` (code 1302),
+/// MiniMax bodies say `insufficient balance`, Chinese deployments use
+/// 余额不足. Matched case-insensitively; `insufficient` alone would also
+/// catch `insufficient permissions`-style auth errors, so the balance/quota
+/// co-word is required.
+pub(crate) fn billing_exhausted(body: &str) -> bool {
+    let b = body.to_lowercase();
+    b.contains("insufficient_quota")
+        || (b.contains("insufficient") && b.contains("balance"))
+        || b.contains("余额不足")
 }
 
 pub fn retriable_error(err: &reqwest::Error) -> bool {
@@ -166,9 +175,14 @@ pub async fn post_json_with_retry<T: serde::Serialize + ?Sized>(
                 // Provider hint wins over our exponential guess.
                 let wait = retry_after_delay(&resp).map_or(delay, |hint| delay.max(hint));
                 let body = error_body_capped(resp).await;
-                if quota_exhausted(&body) {
+                if billing_exhausted(&body) {
+                    // Name the cause and keep the provider's own message —
+                    // a new billing wording still lands in the transcript
+                    // where the user can act on it (top up / switch model).
+                    let msg = api_error_message(&body).unwrap_or_else(|| body.trim().to_string());
+                    let msg: String = msg.chars().take(200).collect();
                     return Err(anyhow::anyhow!(
-                        "insufficient_quota — provider quota/billing exhausted"
+                        "provider quota/billing exhausted (insufficient balance) — {msg}"
                     ));
                 }
                 interruptible_sleep(wait, cancel).await?;
@@ -278,6 +292,27 @@ mod tests {
         assert!(retriable_status(StatusCode::TOO_MANY_REQUESTS));
         assert!(retriable_status(StatusCode::BAD_GATEWAY));
         assert!(!retriable_status(StatusCode::BAD_REQUEST));
+    }
+
+    #[test]
+    fn billing_exhausted_covers_provider_wordings() {
+        // OpenAI error code (original marker).
+        assert!(billing_exhausted(
+            r#"{"error":{"type":"insufficient_quota","message":"quota exceeded"}}"#
+        ));
+        // Z.AI/GLM: 429 code 1302 wording — the wording that used to miss the
+        // check entirely and burn the whole retry ladder every turn.
+        assert!(billing_exhausted(
+            r#"{"error":{"code":"1302","message":"Invoking LLM failed due to insufficient balance"}}"#
+        ));
+        // MiniMax-style plain phrase (any word order of the co-words).
+        assert!(billing_exhausted("balance insufficient for this request"));
+        // Chinese deployments.
+        assert!(billing_exhausted("{\"error\":{\"message\":\"余额不足\"}}"));
+        // NOT billing: auth phrasing that shares "insufficient".
+        assert!(!billing_exhausted("insufficient permissions for this key"));
+        assert!(!billing_exhausted("rate limit exceeded, retry later"));
+        assert!(!billing_exhausted(""));
     }
 
     #[test]

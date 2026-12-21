@@ -2,6 +2,13 @@
 
 Institutional knowledge for freeloop. Agents should **consult this file before starting work** and **append harvest notes after completing features** (see `AGENTS.md`).
 
+## Billing-exhaustion classification (2026-12-21)
+
+- **The terminal-billing check must match PROVIDER wordings, not just OpenAI's.** The original `insufficient_quota` matcher silently missed Z.AI/GLM's 429 code-1302 body (`Invoking LLM failed due to insufficient balance` — space, different word order): billing exhaustion was retried as congestion (3 attempts + backoff) **and** the stream→non-stream fallback spent one more full request — every turn surfaced the same balance error several times (the "always notice insufficient balance" report). Fix: `provider/http.rs::billing_exhausted` — case-insensitive family: `insufficient_quota` | (`insufficient` AND `balance`, any order — MiniMax/GLM/Kimi) | `余额不足`. `is_quota_err` (provider.rs) now runs the same family over `{err:#}`.
+- **Anti-pattern**: matching only the OpenAI error-code string when the backend is merely OpenAI-compatible — the /chat/completions surface is shared, the error bodies are not. Pin one e2e per provider wording family, and assert the REQUEST COUNT (1) not just the error text.
+- The surfaced error keeps the provider's own message (`api_error_message`, ≤200 chars) after the `provider quota/billing exhausted (insufficient balance)` marker — a future new billing wording still lands visibly for the user; the family matcher may miss it but the message tells them why.
+- **Auth errors share the word `insufficient`** (`insufficient permissions`) — the co-word requirement (`balance`/`quota`) is what keeps auth failures out of the billing classification.
+
 ## Type-to-filter model pick (2026-12-21)
 
 - **Zero new state**: the `/model` filter is a pure function of `(app.input, app.model_choices)` computed at render time (`slash/model.rs::model_filter_matches` + `format_model_filter_hint`) — the one-shot `pending_model_pick` flag was already there. Match on model id OR provider name (`provider_name`), case-insensitive substring, list order preserved so "first match" is deterministic and the displayed numbers stay the original `/model <n>` indices.

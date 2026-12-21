@@ -168,8 +168,35 @@ async fn insufficient_quota_is_not_retried() {
         .send(request(), &mut noop, rx)
         .await
         .expect_err("quota failure must surface, not retry");
-    assert!(format!("{err:#}").contains("insufficient_quota"), "{err:#}");
+    assert!(format!("{err:#}").contains("quota/billing exhausted"), "{err:#}");
     assert_eq!(recorded.lock().unwrap().len(), 1, "no retry on quota error");
+}
+
+#[tokio::test]
+async fn glm_insufficient_balance_is_not_retried() {
+    // Z.AI/GLM worded billing failures differently from OpenAI — 429 with
+    // code 1302 and `Invoking LLM failed due to insufficient balance`. That
+    // phrasing used to miss the terminal-billing check and burn the full
+    // retry ladder (3 attempts + backoff) every single turn.
+    let responses = vec![http_resp(
+        "429 Too Many Requests",
+        "",
+        r#"{"error":{"code":"1302","message":"Invoking LLM failed due to insufficient balance"}}"#,
+    )];
+    let (url, recorded) = serve_raw(responses);
+    let client = LlmClient::new(url, "k".into(), "m".into());
+    let (_tx, rx) = watch::channel(false);
+    let mut noop = |_a: StreamApply| {};
+    let err = client
+        .send(request(), &mut noop, rx)
+        .await
+        .expect_err("billing failure must surface, not retry");
+    // The surfaced error keeps the provider's own message so the user sees
+    // WHY, and the stream→non-stream fallback must not spend a request.
+    let text = format!("{err:#}");
+    assert!(text.contains("billing exhausted"), "{text}");
+    assert!(text.contains("insufficient balance"), "{text}");
+    assert_eq!(recorded.lock().unwrap().len(), 1, "no retry on billing error");
 }
 
 #[tokio::test]
