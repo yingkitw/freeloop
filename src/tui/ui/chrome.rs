@@ -44,9 +44,18 @@ pub fn draw_header(frame: &mut Frame, area: Rect, app: &App, agent: &Agent, rows
 }
 
 /// Returns the inner rect of the input block for cursor placement.
+/// Busy input-block title — affordance truth plus a live queued count.
+pub fn busy_input_title(queued: usize, spinner: &str) -> String {
+    if queued > 0 {
+        format!(" {spinner} {queued} queued · Enter steers ")
+    } else {
+        format!(" {spinner} input · type to steer ")
+    }
+}
+
 pub fn draw_input(frame: &mut Frame, area: Rect, app: &App) -> Rect {
     let busy_input_title = if app.state == RunState::Busy {
-        format!(" {} input (read-only) ", app.busy_spinner())
+        busy_input_title(app.queued.lock().unwrap().len(), app.busy_spinner())
     } else {
         String::new()
     };
@@ -94,7 +103,7 @@ pub fn draw_input(frame: &mut Frame, area: Rect, app: &App) -> Rect {
         rows
     } else if app.input.is_empty() && app.state == RunState::Ready {
         vec![Line::from(vec![Span::styled(
-            "Message…  Enter send · @ file · $ skill · Tab · / commands",
+            "Message…  Enter send · @ file · $ skill · Tab complete · / commands",
             theme::hint(),
         )])]
     } else if app.input.is_empty() {

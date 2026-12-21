@@ -66,12 +66,17 @@ pub fn render_shell_streams(content: &str, width: usize) -> Vec<Line<'static>> {
         if !exit_done && line.starts_with("exit=") {
             exit_done = true;
             let code = line[5..].parse::<i32>().unwrap_or(-1);
-            let style = if code == 0 {
-                Style::default().fg(theme::active().diff_add)
+            let (glyph, style) = if code == 0 {
+                ("✓ ", theme::success())
             } else {
-                theme::error()
+                ("✗ ", theme::error())
             };
-            out.push(span_line(line, style));
+            // Color paired with a shape glyph — green/red alone is invisible
+            // to colorblind users.
+            out.push(Line::from(vec![
+                ratatui::text::Span::styled(glyph.to_string(), style),
+                ratatui::text::Span::styled(line.to_string(), style),
+            ]));
         } else if line == "--- stdout ---" {
             in_stderr = false;
             out.push(span_line(line, theme::body_muted().add_modifier(Modifier::ITALIC)));
@@ -311,10 +316,11 @@ mod stream_tests {
     #[test]
     fn exit_badge_success_is_green_failure_is_red() {
         let ok = render_shell_streams("exit=0\n--- stdout ---\nhi", 80);
-        assert_eq!(ok[0].spans[0].content, "exit=0");
+        assert_eq!(ok[0].spans[0].content, "✓ ", "glyph pairs with color");
+        assert_eq!(ok[0].spans[1].content, "exit=0");
         assert_eq!(
-            ok[0].spans[0].style.fg,
-            Some(theme::active().diff_add),
+            ok[0].spans[1].style.fg,
+            Some(theme::active().success),
             "exit=0 takes the success color"
         );
         let failed = render_shell_streams("exit=2\n--- stdout ---\n", 80);

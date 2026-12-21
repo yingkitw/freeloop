@@ -132,6 +132,16 @@ fn transcript_lines(
 ) -> (Vec<Line<'static>>, Vec<(usize, usize, usize)>) {
     let mut lines = Vec::new();
     let mut tool_spans = Vec::new();
+    // Empty state: a brand-new session gets one line of orientation — the
+    // primary action, where help lives, and the interrupt affordance.
+    if messages.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "type a task and press Enter — /help lists commands · Esc interrupts a busy run"
+                .to_string(),
+            theme::body_muted(),
+        )));
+        return (lines, tool_spans);
+    }
     for (idx, m) in messages.iter().enumerate() {
         if m.is_tool_block() {
             let tc = m.tool_call.as_ref().expect("tool_call when is_tool_block");
@@ -394,6 +404,22 @@ mod tests {
     }
 
     #[test]
+    fn empty_transcript_shows_first_run_orientation() {
+        let app = App::new(crate::config::AppConfig::test());
+        let (lines, _) = transcript_lines(&[], 80, &app);
+        assert_eq!(lines.len(), 1, "one muted orientation line");
+        assert!(lines[0]
+            .spans[0]
+            .content
+            .contains("/help lists commands"));
+        assert_eq!(
+            lines[0].spans[0].style.fg,
+            Some(theme::active().muted),
+            "orientation stays quiet once the conversation starts"
+        );
+    }
+
+    #[test]
     fn tool_block_detection() {
         let m = UiMessage::tool_result("read_file", "{}", "ok", None);
         assert!(m.is_tool_block());
@@ -523,9 +549,10 @@ mod tests {
         let body = "exit=1\n--- stdout ---\ncompiled\n--- stderr ---\nwarning: x\n";
         let lines = render_result_body(&tc, body, 80);
         let exit_line = &lines[0];
-        assert_eq!(exit_line.spans[0].content, "exit=1");
+        assert_eq!(exit_line.spans[0].content, "✗ ", "shape glyph pairs with color");
+        assert_eq!(exit_line.spans[1].content, "exit=1");
         assert_eq!(
-            exit_line.spans[0].style.fg,
+            exit_line.spans[1].style.fg,
             Some(theme::active().error),
             "non-zero exit is error-colored"
         );

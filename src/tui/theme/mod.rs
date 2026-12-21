@@ -86,6 +86,12 @@ pub fn error() -> Style {
     Style::default().fg(active().error)
 }
 
+/// Success semantics (exit badges, pass states) — its own palette token,
+/// not a borrow of the diff-add color.
+pub fn success() -> Style {
+    Style::default().fg(active().success)
+}
+
 pub fn busy() -> Style {
     Style::default().fg(active().busy)
 }
