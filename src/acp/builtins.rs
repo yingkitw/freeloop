@@ -6,7 +6,7 @@
 //! `/rewind`/`/branch`) local. The rest run against agent + session state
 //! only: their reply text ships as one `agent_message_chunk` and the prompt
 //! round ends immediately (no model turn). `/init` is the exception — it
-//! expands into a canned prompt in [`crate::acp::engine::expand_slash_for_turn`] and
+//! expands into a canned prompt in `crate::acp::engine::expand_slash_for_turn` and
 //! runs as a normal turn.
 
 use std::path::Path;
