@@ -2,6 +2,13 @@
 
 Institutional knowledge for freeloop. Agents should **consult this file before starting work** and **append harvest notes after completing features** (see `AGENTS.md`).
 
+## Publishing to crates.io (2026-12-21)
+
+- **First publish flow that worked**: `cargo publish --dry-run` (dirty tree ok) → commit → clean-tree `cargo publish`. The real publish **refuses a dirty worktree** — don't reach for `--allow-dirty` on the real upload; the published source must exist in git history.
+- **crates.io API 403s without a `User-Agent` header** — `curl -H "User-Agent: <tool> (email)" https://crates.io/api/v1/crates/<name>` for version/metadata checks; cargo commands themselves need nothing.
+- **Manifest metadata (`repository`/`keywords`/`categories`/`readme`) only reaches the crate page on republish** — a version bump is required for any metadata change; batch them into the next release rather than re-publishing repeatedly. First-publish check: `crates.io/api/v1/crates/<name>` returns `{"errors":["crate does not exist"]}` when free.
+- **rustdoc warning class**: linking `[`crate::path::to_private_fn`]` from public docs warns `private_intra_doc_links`; use plain backticks for deliberately-private internals (`src/acp/builtins.rs:9`). docs.rs renders from the published crate — a warning-free `cargo doc --no-deps` is part of the publish gate.
+
 ## TUI Responsive Layout (2026-12-21)
 
 - **Display-cell measurement**: never use `str::chars().count()` or `Line::width()` for layout/wrapping math in `src/tui/`. Ratatui lays out terminal *cells* using `unicode-width` (non-CJK mode: 🚀 = 2 cells, CJK ideographs = 1 cell in `unicode-width` 0.2). `src/tui/text_width.rs` centralizes `display_width`, `graphemes` (`unicode-segmentation`), `truncate_end` / `truncate_middle`, `input_cursor_pos`, and `sanitize_input_row`. `unicode-width` + `unicode-segmentation` are direct deps already present in the lockfile via `ratatui-core`.
