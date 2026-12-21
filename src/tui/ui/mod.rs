@@ -144,7 +144,7 @@ mod tests {
             // count affordance renders in the title.
             let (mut app, agent) = fixture();
             app.state = crate::tui::app::RunState::Busy;
-            app.queued.lock().unwrap().push_back("steer line".into());
+            app.queued.lock().unwrap().push_back(crate::agent::QueuedLine::steer("steer line"));
             let text = draw_text(&mut app, &agent, 80, h);
             assert!(
                 text.contains("1 queued · Enter steers"),

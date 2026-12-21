@@ -308,15 +308,38 @@ fn handle_key(
                 request_interrupt(cancel_tx);
                 return Ok(InputAction::Continue);
             }
+            // `+ text` pipelines: the line waits for this task to complete
+            // and only then sends — no steering injection mid-run. Plain
+            // lines steer at the next tool-step boundary (unchanged).
+            let pipeline = trimmed.starts_with("+ ") || trimmed == "+";
+            let text: String = if pipeline {
+                let body = trimmed.strip_prefix('+').unwrap().trim();
+                if body.is_empty() {
+                    agent.blocking_lock().push_system(
+                        "usage: + <message> — pipelined; plain text steers at the next step",
+                    );
+                    return Ok(InputAction::Continue);
+                }
+                body.to_string()
+            } else {
+                trimmed.to_string()
+            };
             app.composer.commit(line.clone());
             let n = {
                 let mut q = app.queued.lock().unwrap();
-                q.push_back(line);
+                q.push_back(if pipeline {
+                    crate::agent::QueuedLine::pipeline(text)
+                } else {
+                    crate::agent::QueuedLine::steer(text)
+                });
                 q.len()
             };
-            agent.blocking_lock().push_system(format!(
-                "queued ({n}) — steers at the next step; type \"stop\" to interrupt"
-            ));
+            let note = if pipeline {
+                format!("pipelined ({n}) — sends when this task completes")
+            } else {
+                format!("queued ({n}) — steers at the next step; type \"stop\" to interrupt")
+            };
+            agent.blocking_lock().push_system(note);
         }
         KeyCode::Enter if app.state == RunState::Ready => {
             let line = app.take_input();
@@ -412,9 +435,44 @@ mod tests {
 
         assert_eq!(action, InputAction::Continue);
         assert_eq!(app.queued.lock().unwrap().len(), 1);
-        assert_eq!(app.queued.lock().unwrap()[0], "follow up");
+        assert_eq!(app.queued.lock().unwrap()[0].text, "follow up");
         assert!(app.input.is_empty());
         assert!(kick_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn plus_prefix_pipelines_instead_of_steering() {
+        // `+ text` while busy: the line waits for the task to complete
+        // (no steering injection); the marker is stripped at push time and
+        // the pipelined note differs from the steering one.
+        let agent = test_agent();
+        let mut app = test_app();
+        app.set_busy();
+        app.input = "+ follow up after".into();
+        let (cancel_tx, _rx) = watch::channel(false);
+        let (kick_tx, _kick) = mpsc::unbounded_channel::<String>();
+
+        let action = handle_key(
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            &agent,
+            &mut app,
+            &cancel_tx,
+            &kick_tx,
+        )
+        .unwrap();
+
+        assert_eq!(action, InputAction::Continue);
+        let q = app.queued.lock().unwrap();
+        assert_eq!(q.len(), 1);
+        let line = &q[0];
+        assert!(line.pipeline, "`+` prefix must pipeline, not steer");
+        assert_eq!(line.text, "follow up after", "marker stripped");
+        // The pipelined note reached the transcript (not the steering note).
+        assert!(agent
+            .blocking_lock()
+            .ui_messages()
+            .iter()
+            .any(|m| m.content.contains("pipelined (1)")));
     }
 
     #[test]

@@ -117,12 +117,12 @@ pub struct App {
     pub theme: String,
     /// Live streamed assistant chars this turn (from UI transcript).
     pub stream_chars: usize,
-    /// User lines submitted while `Busy`; drained when the turn ends.
     /// Busy-typed lines. Shared with the in-flight turn — the tool loop
-    /// drains non-`/`/`!` lines as steering messages at each step boundary;
-    /// `pump_queued` dispatches whatever remains (slash/bang, late arrivals)
-    /// after the run ends.
-    pub queued: Arc<std::sync::Mutex<VecDeque<String>>>,
+    /// drains non-pipeline non-`/`/`!` lines as steering messages at each
+    /// step boundary; **pipeline lines (`+` prefix) wait** for the turn to
+    /// end, then `pump_queued` dispatches them to the next task. Slash/bang
+    /// lines are local commands and stay queued either way.
+    pub queued: Arc<std::sync::Mutex<VecDeque<crate::agent::QueuedLine>>>,
     /// Git branch for the header path label; refreshed on `/cd`.
     pub git_branch: Option<String>,
     /// Tokio handle + event channel for slash commands that spawn background

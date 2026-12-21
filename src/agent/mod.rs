@@ -49,6 +49,26 @@ pub struct HealSetting {
     pub max_steps: u32,
 }
 
+/// A line queued while a turn is busy. Plain lines **steer** — injected into
+/// the conversation at the next tool-step boundary. Pipeline lines (queued
+/// with a leading `+` in the TUI) never steer: they wait in the queue and
+/// send when the current task completes. Slash/bang lines are local commands
+/// and stay queued either way.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QueuedLine {
+    pub text: String,
+    pub pipeline: bool,
+}
+
+impl QueuedLine {
+    pub fn steer(text: impl Into<String>) -> Self {
+        Self { text: text.into(), pipeline: false }
+    }
+    pub fn pipeline(text: impl Into<String>) -> Self {
+        Self { text: text.into(), pipeline: true }
+    }
+}
+
 pub struct Agent {
     pub(crate) client: Arc<dyn ModelClient>,
     /// Optional secondary model client retried once when the primary errors mid-turn.

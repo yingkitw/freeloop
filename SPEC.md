@@ -55,8 +55,8 @@
 - `Ctrl+P` / `Ctrl+N` prompt history
 - Scroll transcript when input empty (`↑`/`↓`, PgUp/PgDn, Home/End)
 - Interrupt while busy: `Esc`, `Ctrl+C`, `Ctrl+Q`, or send a bare `stop` / `wait` / `halt` (does not quit). Interrupt reaches a running `run_command` within ~50ms and kills its process group — no waiting out `timeout_secs`. A turn cut mid-tool-batch leaves assistant `tool_calls` without results — `close_orphaned_tool_calls` inserts `[interrupted — no result recorded]` stubs before the next request (a dangling tool_call is a provider 400)
-- **Queued input**: typing while busy edits the composer; `Enter` queues the line (`queued N` in the status bar) and it sends automatically when the turn ends. Interrupting the run instead **restores queued lines to the composer** — a stopped turn never auto-fires what was typed behind it. Slash commands queued the same way run when idle
-- **Steering**: queued non-slash lines are also drained at each **tool-step boundary** mid-run (pi-style steering) — the turn loop injects them as user messages between tool steps, so a long tool loop can be course-corrected without aborting. Slash/`!` lines stay queued for local dispatch
+- **Queued input**: typing while busy edits the composer; `Enter` queues the line (`queued N` in the status bar) and it sends automatically when the turn ends. **`+ <message>` pipelines instead** — the line never steers; it waits for the current task to complete and only then sends. Interrupting the run instead **restores queued lines to the composer** (pipeline lines keep their `+` marker) — a stopped turn never auto-fires what was typed behind it. Slash commands queued the same way run when idle
+- **Steering**: queued non-slash lines are also drained at each **tool-step boundary** mid-run (pi-style steering) — the turn loop injects them as user messages between tool steps, so a long tool loop can be course-corrected without aborting. Pipeline (`+`) and slash/`!` lines stay queued: the former by choice (wait for task completion), the latter because they're local commands
 
 ### Slash commands (not sent to model)
 

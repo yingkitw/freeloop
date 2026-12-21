@@ -29,6 +29,8 @@ use input::{InputAction, handle_crossterm_event, submit_line};
 use observe::agent_events_from_observe;
 
 /// Pop the next line queued while `Busy` and dispatch it when the turn is over.
+/// Pipeline lines (`+` prefix) survive steering drains and wait here — this is
+/// the "send once the last task completes" path.
 fn pump_queued(
     agent: &Arc<tokio::sync::Mutex<Agent>>,
     app: &mut App,
@@ -37,7 +39,7 @@ fn pump_queued(
     if app.state != RunState::Ready || app.pending_approval.is_some() {
         return Ok(InputAction::Continue);
     }
-    let next = app.queued.lock().unwrap().pop_front();
+    let next = app.queued.lock().unwrap().pop_front().map(|l| l.text);
     match next {
         Some(line) => submit_line(line, agent, app, kick_tx),
         None => Ok(InputAction::Continue),
@@ -73,7 +75,7 @@ pub fn run(cfg: AppConfig) -> Result<()> {
     // Shared busy-queue: the TUI pushes on Enter-while-busy; the in-flight
     // turn drains steering lines at each step boundary; pump_queued and the
     // interrupt-restore path handle what's left.
-    let queued: Arc<std::sync::Mutex<VecDeque<String>>> =
+    let queued: Arc<std::sync::Mutex<VecDeque<crate::agent::QueuedLine>>> =
         Arc::new(std::sync::Mutex::new(VecDeque::new()));
 
     let agent_bg = Arc::clone(&agent);
@@ -250,7 +252,7 @@ mod tests {
     fn pump_queued_sends_when_ready() {
         let agent = test_agent();
         let mut app = test_app();
-        app.queued.lock().unwrap().push_back("hello".into());
+        app.queued.lock().unwrap().push_back(crate::agent::QueuedLine::steer("hello"));
         let (kick_tx, mut kick_rx) = mpsc::unbounded_channel::<String>();
 
         let action = pump_queued(&agent, &mut app, &kick_tx).unwrap();
@@ -266,7 +268,7 @@ mod tests {
         let agent = test_agent();
         let mut app = test_app();
         app.set_busy();
-        app.queued.lock().unwrap().push_back("x".into());
+        app.queued.lock().unwrap().push_back(crate::agent::QueuedLine::steer("x"));
         let (kick_tx, mut kick_rx) = mpsc::unbounded_channel::<String>();
 
         let action = pump_queued(&agent, &mut app, &kick_tx).unwrap();

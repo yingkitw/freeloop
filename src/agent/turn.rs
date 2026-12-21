@@ -72,17 +72,20 @@ impl Agent {
 
     /// Pull queued steering lines into the conversation as ordinary user
     /// messages (same expansion as a submitted turn). Lines starting with
-    /// `/` or `!` stay in the queue — they're local commands, not steering.
+    /// `/` or `!` stay in the queue — they're local commands, not steering —
+    /// and so do **pipeline** lines (`+ text`): they wait for the turn to
+    /// end, then `pump_queued` sends them to the next task.
     fn drain_steering(
         &mut self,
-        steer: &std::sync::Mutex<std::collections::VecDeque<String>>,
+        steer: &std::sync::Mutex<std::collections::VecDeque<super::QueuedLine>>,
     ) {
         let mut lines = Vec::new();
         {
             let mut q = steer.lock().unwrap();
             let mut i = 0;
             while i < q.len() {
-                if q[i].trim_start().starts_with(['/', '!']) {
+                let line = &q[i];
+                if line.pipeline || line.text.trim_start().starts_with(['/', '!']) {
                     i += 1;
                 } else {
                     lines.push(q.remove(i).unwrap());
@@ -90,7 +93,7 @@ impl Agent {
             }
         }
         for line in lines {
-            self.begin_user_turn(line);
+            self.begin_user_turn(line.text);
         }
     }
 
@@ -111,7 +114,7 @@ impl Agent {
         on: impl FnMut(ObserveEvent<'_>) + Send,
         cancel: watch::Receiver<bool>,
         ui_tx: Option<&mpsc::UnboundedSender<AgentEvent>>,
-        steer: Option<&Arc<std::sync::Mutex<std::collections::VecDeque<String>>>>,
+        steer: Option<&Arc<std::sync::Mutex<std::collections::VecDeque<super::QueuedLine>>>>,
     ) -> Result<String> {
         Self::run_user_turn_shared_with_ask(agent, user_text, on, cancel, ui_tx, None, steer).await
     }
@@ -125,7 +128,7 @@ impl Agent {
         cancel: watch::Receiver<bool>,
         ui_tx: Option<&mpsc::UnboundedSender<AgentEvent>>,
         ask_tx: Option<&mpsc::UnboundedSender<AgentEvent>>,
-        steer: Option<&Arc<std::sync::Mutex<std::collections::VecDeque<String>>>>,
+        steer: Option<&Arc<std::sync::Mutex<std::collections::VecDeque<super::QueuedLine>>>>,
     ) -> Result<String> {
         let out = Self::run_user_turn_shared_inner(
             agent.clone(),
@@ -154,7 +157,7 @@ impl Agent {
         cancel: watch::Receiver<bool>,
         ui_tx: Option<&mpsc::UnboundedSender<AgentEvent>>,
         ask_tx: Option<&mpsc::UnboundedSender<AgentEvent>>,
-        steer: Option<&Arc<std::sync::Mutex<std::collections::VecDeque<String>>>>,
+        steer: Option<&Arc<std::sync::Mutex<std::collections::VecDeque<super::QueuedLine>>>>,
     ) -> Result<String> {
         {
             let mut g = agent.lock().await;
@@ -208,7 +211,7 @@ impl Agent {
         cancel: watch::Receiver<bool>,
         ui_tx: Option<&mpsc::UnboundedSender<AgentEvent>>,
         ask_tx: Option<&mpsc::UnboundedSender<AgentEvent>>,
-        steer: Option<&Arc<std::sync::Mutex<std::collections::VecDeque<String>>>>,
+        steer: Option<&Arc<std::sync::Mutex<std::collections::VecDeque<super::QueuedLine>>>>,
     ) -> Result<StepOutcome> {
         for _step in 0..MAX_TOOL_STEPS {
             if *cancel.borrow() {
@@ -1219,17 +1222,26 @@ mod model_tests {
     fn drain_steering_injects_text_keeps_slash_and_bang() {
         let mut a = agent();
         let q = std::sync::Mutex::new(std::collections::VecDeque::from([
-            "actually skip that".to_string(),
-            " /undo".to_string(),
-            "!ls".to_string(),
+            crate::agent::QueuedLine::steer("actually skip that"),
+            crate::agent::QueuedLine::pipeline("after the task"),
+            crate::agent::QueuedLine::steer(" /undo"),
+            crate::agent::QueuedLine::steer("!ls"),
         ]));
         a.drain_steering(&q);
         assert!(a
             .api_history
             .iter()
             .any(|m| m.text_content().as_deref() == Some("actually skip that")));
-        let rest: Vec<String> = q.lock().unwrap().iter().cloned().collect();
-        assert_eq!(rest, vec![" /undo".to_string(), "!ls".to_string()]);
+        let rest: Vec<String> =
+            q.lock().unwrap().iter().map(|l| l.text.clone()).collect();
+        assert_eq!(
+            rest,
+            vec![
+                "after the task".to_string(),
+                " /undo".to_string(),
+                "!ls".to_string(),
+            ]
+        );
     }
 
     #[tokio::test]
@@ -1244,9 +1256,9 @@ mod model_tests {
             ShellPolicy::default(),
             0,
         )));
-        let steer = Arc::new(std::sync::Mutex::new(
-            std::collections::VecDeque::from(["hold on — wrong dir".to_string()]),
-        ));
+        let steer = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(
+            [crate::agent::QueuedLine::steer("hold on — wrong dir")],
+        )));
         let (_tx, rx) = watch::channel(false);
         Agent::run_user_turn_shared(
             agent,

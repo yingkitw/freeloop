@@ -80,7 +80,7 @@ freeloop --provider kimi --base-url https://api.moonshot.cn/v1
 - `@path` — attach workdir files to the API message (`Tab` completes); `$skill-id` — attach a **skill** (`Tab` on `$` prefix); paths skip `.git` / `target` / `node_modules`
 - `Esc` — clear input; while busy, **interrupt** the current turn
 - `Esc` / `Ctrl+C` / `Ctrl+Q` while busy — stop streaming (does not quit); typing `stop` (or `wait`/`halt`) also interrupts
-- **Keep typing while busy** — `Enter` queues the message (`queued N` in the status bar); it sends automatically when the turn finishes **and is injected mid-run at each tool-step boundary** (steering — course-correct a long tool loop without aborting). Interrupting restores queued lines to the composer instead of sending them
+- **Keep typing while busy** — `Enter` queues the message (`queued N` in the status bar); it sends automatically when the turn finishes **and is injected mid-run at each tool-step boundary** (steering — course-correct a long tool loop without aborting). **`+ <message>` pipelines instead**: the line waits for the current task to complete and sends only then — no steering. Interrupting restores queued lines to the composer instead of sending them
 - While a turn runs: spinner in header, chat title, status bar, and a progress row at the transcript bottom (`thinking` / `streaming…`)
 - `↑` / `↓` — scroll transcript when input is empty
 - `Ctrl+O` or **click** a tool block — expand/collapse tool call detail (name + short args when collapsed; full args/result when expanded)

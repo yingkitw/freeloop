@@ -90,6 +90,15 @@ pub(crate) fn handle_agent_event(
                     .lock()
                     .unwrap()
                     .drain(..)
+                    .map(|l| {
+                        // Pipeline lines keep their `+` marker so resubmitting
+                        // while busy restores the same semantics.
+                        if l.pipeline {
+                            format!("+ {}", l.text)
+                        } else {
+                            l.text
+                        }
+                    })
                     .collect::<Vec<_>>()
                     .join("\n");
                 app.input = if app.input.is_empty() {
@@ -491,13 +500,23 @@ mod tests {
             ShellPolicy::default(),
         )));
         let mut app = test_app("busy");
-        app.queued.lock().unwrap().push_back("first".into());
-        app.queued.lock().unwrap().push_back("second".into());
+        app.queued.lock().unwrap().push_back(crate::agent::QueuedLine::steer("first"));
+        app.queued.lock().unwrap().push_back(crate::agent::QueuedLine::steer("second"));
 
         handle_agent_event(&agent, &mut app, AgentEvent::Interrupted);
 
         assert!(app.queued.lock().unwrap().is_empty());
         assert_eq!(app.input, "first\nsecond");
         assert!(app.status.contains("restored"));
+
+        // Pipeline lines keep their `+` marker — resubmitting while busy
+        // restores the same wait-for-completion semantics.
+        let mut app2 = test_app("busy");
+        app2.queued
+            .lock()
+            .unwrap()
+            .push_back(crate::agent::QueuedLine::pipeline("after"));
+        handle_agent_event(&agent, &mut app2, AgentEvent::Interrupted);
+        assert_eq!(app2.input, "+ after");
     }
 }
