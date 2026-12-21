@@ -683,5 +683,6 @@ round 11), Claude Code 2.1.353 (unchanged since round 10), opencode v2.6.6
 - Tests: 8 redact units (tag determinism, env/bearer/private-key shapes,
   round-trip, unresolvable-tag stay-literal) + 2 fs round-trips
   (write_file restores values on disk; patch_file applies an edit built from
-  a redacted read). Verify asserts updated to the tagged shape (#5 proptest,
-  marker-length proof covers `+tag`).
+  a redacted read) + **preview==execution parity test** (the approval diff is
+  the resolved content — the audit round's only remaining gap). Verify asserts
+  updated to the tagged shape (#5 proptest, marker-length proof covers `+tag`).

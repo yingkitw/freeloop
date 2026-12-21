@@ -211,6 +211,43 @@ mod tests {
     }
 
     #[test]
+    fn preview_resolves_redacted_placeholders_identically_to_execution() {
+        // The approved diff must be byte-identical to what lands on disk:
+        // tagged placeholders from the model's redacted view are resolved in
+        // the preview exactly as write_file will resolve them.
+        let dir = tmp("untag-preview");
+        let real = "API_KEY=supersecretvalue123\nLOG_LEVEL=debug\n";
+        std::fs::write(dir.join(".env"), real).unwrap();
+        let view = crate::tools::redact::redact_secrets(real);
+        let edited = view.replace("LOG_LEVEL=debug", "LOG_LEVEL=info");
+        let args = serde_json::json!({"path": ".env", "content": edited}).to_string();
+        let previews = preview_write_call(&dir, "write_file", args.as_str());
+        let content = previews[0].content.as_ref().expect("content");
+        assert!(
+            !content.new_text.contains("[REDACTED:"),
+            "preview shows the resolved content: {}",
+            content.new_text
+        );
+        assert!(content.new_text.contains("supersecretvalue123"));
+        // ...and execution produces exactly that file.
+        let out = crate::tools::fs::write_file(
+            &dir,
+            crate::tools::fs::WriteFileArgs {
+                path: ".env".into(),
+                content: edited,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join(".env")).unwrap(),
+            content.new_text,
+            "preview == execution"
+        );
+        assert!(out.summary.contains("restored 1 redacted placeholder"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn patch_preview_applies_exact_match_semantics() {
         let dir = tmp("patch");
         std::fs::write(dir.join("b.rs"), "fn main() {}\n").unwrap();
