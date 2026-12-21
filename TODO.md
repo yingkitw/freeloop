@@ -647,4 +647,4 @@ footprint pressure returns).
 | Token efficiency | 5 | Wire budget now window-derived (246k on kimi vs 48k fixed) while per-request spend stays bounded by the same window math; digest capped ~2k tokens |
 
 **Audit findings fixed (step 6):** SummaryReady event arm untested → tested; recover_overflow drop path untested → unit-tested; digest injection unpinned → verify #11.
-**Weakest next:** coverage re-sweep (llvm-cov) over the new digest/overflow paths — the e2e covers the happy paths; a 6th coverage pass should check the fallback arms (summary failure note, queue-only `/compact <focus>` when event plumbing is absent is covered; summary-cap truncation on apply is unit-tested).
+**Weakest next (llvm-cov re-sweep run):** none — round-11 paths measure above the codebase average (compact.rs 98.7%, wire.rs 96.8%, context/mod.rs 92.4%, total 81.21%); provider.rs's 27.5% is the standing structural exception (HTTP transport covered by integration suites + fixtures, incl. the new `is_context_overflow` unit). No uncovered fallback arm found in the new code.
