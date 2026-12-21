@@ -953,3 +953,18 @@ write policy, first match, global project overlay, deny before memory).
   interactive TUI" ×42 — the model retried. "Do not call ask_user again —
   decide with your best judgment and continue" converts the error into
   actionable guidance and breaks the retry loop.
+## Vanished input box on short terminals (2026-12-20)
+
+- **ratatui layout constraint priority bit us**: `Min(3)` for the transcript
+  won over `Length(5)` for the input when the terminal was short — the
+  composer chunk got zero rows and "the chat input box disappeared
+  sometimes" (h ≤ ~10, most visible while busy). TestBackend render asserts
+  (`draw_text` + buffer scan) reproduce it in CI; hand-modeling the solver
+  did not.
+- **Fix pattern**: the interactive composer must never compete with the
+  flexible filler — transcript = `Constraint::Min(0)`, input/status/header =
+  fixed Lengths. In an interactive layout, fixed-length user-input surfaces
+  are higher priority than the scrollable view's minimum.
+- Debugging a UI "sometimes missing" element: build the exact render at
+  failing sizes with TestBackend and scan the buffer for the element's
+  markers — span-level unit tests miss layout-level starvation entirely.

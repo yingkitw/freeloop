@@ -794,3 +794,20 @@ round 11), Claude Code 2.1.353 (unchanged since round 10), opencode v2.6.6
 - The 25× `Stopped after 16 tool steps` entries are already fixed (round 13).
 - Tests: e2e pin for the log routing + ask_user/acp_e2e assertions updated to
   the actionable wording. 723 tests green; clippy zero.
+
+## Round 16 — vanished chat input on short terminals (2026-12-20, user report)
+
+- **"The new version not show the chat input box some time"** — reproduced at
+  TestBackend level: the vertical layout allocated
+  `Length(header) + Min(3) transcript + Length(5) input + Length(1) status`,
+  and the constraint solver satisfied the transcript's Min **before** the
+  fixed-length input — on terminals ≤ ~10 rows the input block got **zero
+  rows** and vanished (most visible while busy, where the queued-title
+  assert first caught it).
+- **Fix**: the transcript is the flexible filler — `Constraint::Min(0)`.
+  The composer always gets its rows; at tiny heights the transcript
+  legitimately gets zero inner rows (scrollable, not interactive).
+- Regression: `input_box_survives_short_terminals_in_every_state` — busy with
+  a queued steer (input title + live `1 queued · Enter steers` count) and
+  Ready with the composer placeholder at h=8/10/12.
+- 725 tests green; clippy zero.

@@ -23,11 +23,15 @@ pub fn draw(frame: &mut Frame, app: &mut App, agent: &Agent) {
     let area = frame.area();
     // `header_rows` counts text lines; +1 for the block's bottom border row.
     let header_rows = header_row_count(area.height);
+    // The transcript is the flexible filler: with `Min(3)` the constraint
+    // solver satisfied the minimum first on short terminals and starved the
+    // fixed-length input block down to zero rows — the chat input vanished
+    // "sometimes" (h ≤ 10). `Min(0)` keeps the composer always allocated.
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(header_rows + 1),
-            Constraint::Min(3),
+            Constraint::Min(0),
             Constraint::Length(input_block_rows(app)),
             Constraint::Length(1),
         ])
@@ -89,6 +93,43 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
         term.draw(|f| super::draw(f, app, agent)).unwrap();
         buffer_text(&term)
+    }
+
+
+
+    #[test]
+    fn input_box_survives_short_terminals_in_every_state() {
+        // The constraint-solver bug: Min(3) won over the fixed input block on
+        // short terminals, so the chat input vanished while busy (h ≤ 10).
+        for h in [8u16, 10, 12] {
+            // Busy + queued steering lines: input visible AND the live queue
+            // count affordance renders in the title.
+            let (mut app, agent) = fixture();
+            app.state = crate::tui::app::RunState::Busy;
+            app.queued.lock().unwrap().push_back("steer line".into());
+            let text = draw_text(&mut app, &agent, 80, h);
+            assert!(
+                text.contains("1 queued · Enter steers"),
+                "h={h}: no live queued count\n{text}"
+            );
+            // The input block must be present; at h=8 the transcript (the
+            // flexible filler) legitimately gets zero inner rows.
+            assert!(text.contains('┌'), "h={h}: no bordered input block\n{text}");
+            assert!(
+                text.contains("1 queued · Enter steers"),
+                "h={h}: queued title clipped\n{text}"
+            );
+
+            // Ready with a placeholder composer.
+            let (mut app, agent) = fixture();
+            let text = draw_text(&mut app, &agent, 80, h);
+            if h >= 10 {
+                assert!(
+                    text.contains("Message…"),
+                    "h={h}: composer placeholder missing\n{text}"
+                );
+            }
+        }
     }
 
     #[test]
