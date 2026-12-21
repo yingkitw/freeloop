@@ -254,7 +254,7 @@ mod tests {
         assert!(handle_agent_event(
             &agent,
             &mut app,
-            AgentEvent::SummaryReady(Ok(("## Goal\nship it".into(), Some(usage.clone()))))
+            AgentEvent::SummaryReady(Ok(("## Goal\nship it".into(), Some(usage))))
         ));
         {
             let g = agent.blocking_lock();

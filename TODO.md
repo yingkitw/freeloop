@@ -648,3 +648,40 @@ footprint pressure returns).
 
 **Audit findings fixed (step 6):** SummaryReady event arm untested → tested; recover_overflow drop path untested → unit-tested; digest injection unpinned → verify #11.
 **Weakest next (llvm-cov re-sweep run):** none — round-11 paths measure above the codebase average (compact.rs 98.7%, wire.rs 96.8%, context/mod.rs 92.4%, total 81.21%); provider.rs's 27.5% is the standing structural exception (HTTP transport covered by integration suites + fixtures, incl. the new `is_context_overflow` unit). No uncovered fallback arm found in the new code.
+
+## Competitive intelligence round 12 (2026-12-20 — redaction corruption class + release sweep)
+
+Sources: GitHub release API + release notes for pi 1.10.0 (unchanged since
+round 11), Claude Code 2.1.353 (unchanged since round 10), opencode v2.6.6
+(2026-12-20), goose v1.64.0, codex rust-v0.179.0, crush v1.1.0, aider v0.86.2.
+
+| Project | Signal | Fit |
+|---|---|---|
+| crush v1.1.0 | **Tagged secret placeholders with write-back** — the model reading a secrets file sees `[REDACTED:hash]`; when it writes/edits that file, real values are restored on disk without the model ever seeing them | **Adopted this session** (Tier A): freeloop's flat `[REDACTED]` placeholder would be written literally back by `write_file`/`multi_edit` full-content paths — silent corruption of the user's secrets (dangerous especially with writes-always-approved). Tagged placeholders are deterministic per value (FNV-1a, stable forever) and resolved **file-scoped** (against the target file's disk content only) — no registry, no persistence, false positives effectively impossible (an exact tag must match a real secret in that file) |
+| opencode v2.6.6 | GUI plugins on Web/remote, sidebar grouping, Media infinite scroll | Non-goals reaffirmed (desktop/plugin economy) |
+| goose v1.64 | PostToolUse hooks (round-10 known), models.dev catalog consolidation; DeepSeek fix: **send thinking=disabled explicitly rather than omitting** — some providers misbehave on omission | Pattern note only: freeloop's `thinking` knob is opt-in omitted-when-None; GLM/Kimi/MiniMax are unaffected today. Revisit if a provider ever needs the explicit-off flag |
+| codex 0.179.0 | TUI polish (sidebar, vim select motions, grouped transcript expand); sandbox fixes: separate approval for un-sandboxed retry; symlink read-only preservation; "reuse HTTP connections across model requests" | freeloop already: reuse via per-client reqwest::Client ✓; symlinks — `validate_work_path` canonicalizes ✓; un-sandboxed-retry approval — sandbox denial is terminal by design (MEMORY: kill contract), no action |
+| Claude Code / pi / aider | No new releases beyond covered versions | — |
+
+### Tier A — shipped this session (2026-12-20)
+
+**Tagged redaction write-back** (crush parity, file-scoped):
+
+- `tools/redact.rs` — placeholders now carry a deterministic 8-hex tag of the
+  original value (`[REDACTED:1a2b3c4d]`); spans env-value > bearer > token
+  prefixes > private-key-line (cleaner precedence than the old
+  tokens-then-env double-replace). `untag_secrets(disk, incoming)` +
+  `restore_tags(disk, content)` restore real values without a registry.
+- `write_file` resolves placeholders in the outgoing content against the
+  file's current contents before writing (note in the result summary);
+  `patch_file` (and therefore `multi_edit`) resolves old/new strings before
+  matching — patches built from a redacted read now apply instead of
+  failing on tag≠disk. The pre-execution preview runs the identical
+  restoration (`preview.rs`), so the approved diff is byte-identical to disk.
+- Unresolvable tags stay literal (writing docs about redaction still works);
+  no substitutions → zero behavior change.
+- Tests: 8 redact units (tag determinism, env/bearer/private-key shapes,
+  round-trip, unresolvable-tag stay-literal) + 2 fs round-trips
+  (write_file restores values on disk; patch_file applies an edit built from
+  a redacted read). Verify asserts updated to the tagged shape (#5 proptest,
+  marker-length proof covers `+tag`).

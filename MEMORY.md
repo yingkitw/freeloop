@@ -890,3 +890,27 @@ write policy, first match, global project overlay, deny before memory).
   (after the base prompt, before the model stamp), lives in the session file
   as facts, and never touches `api_history` — same wire-only convention as
   `stamp_model_label` (session files and `/rewind` stay stable).
+## Tagged redaction write-back (crush v1.1.0 parity, 2026-12-20)
+
+- **The corruption class**: model reads a secrets file (values →
+  `[REDACTED]`), then rewrites it — flat placeholders written literally back
+  destroy real values silently. `write_file`/`multi_edit` full-content paths
+  were the danger; `patch_file` failed safe (tag ≠ disk) but that also broke
+  legitimate patches built from a redacted read.
+- **Fix = deterministic tags, not a registry**: `[REDACTED:<fnv32-of-value>]`
+  — same value, same tag, forever. Write tools resolve placeholders against
+  the **target file's disk content only** (`untag_secrets`/`restore_tags`).
+  No session state, no persistence, survives restarts. False positives
+  require an exact tag matching a real secret in that file.
+- **One seam, three consumers**: `restore_tags` is called identically by
+  `write_file` exec, `patch_file` exec (covers multi_edit), and the preview
+  (`preview.rs`) — the approved diff must be byte-identical to what lands on
+  disk or the approval gate is lying.
+- **Span-based matcher**: one `secret_spans(line) -> (range, placeholder)`
+  function feeds both redaction (replace ranges back-to-front) and untag
+  (slice ranges for originals) — two implementations of the matcher is the
+  bug class to avoid. Precedence: private-key line > env value > bearer >
+  token prefixes (the old code double-replaced env lines after tokens).
+- Unresolvable tags stay literal — writing docs about redaction still works.
+- The substitution count is noted in the tool result summary, so the model
+  knows its write was adjusted.

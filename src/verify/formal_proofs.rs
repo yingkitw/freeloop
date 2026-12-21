@@ -78,10 +78,10 @@ fn proof_redact_marker_has_min_length() {
         let len = proof::any_of(&[0usize, 1, 2, 3]);
         let s = sym_string(len);
         let out = redact_secrets(&s);
-        if out.contains(REDACTED) {
+        if out.contains("[REDACTED:") {
             proof::assert(
-                out.len() >= REDACTED.len(),
-                "redacted output at least marker length",
+                out.len() >= REDACTED.len() + 2,
+                "tagged redacted output at least marker length (+tag)",
             );
         }
     });

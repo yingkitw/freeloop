@@ -125,7 +125,7 @@ mod tests {
         let text = std::fs::read_to_string(&log).unwrap();
         let record: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
         assert_eq!(record["component"], "provider");
-        assert!(record["error"].as_str().unwrap().contains("[REDACTED]"));
+        assert!(record["error"].as_str().unwrap().contains("[REDACTED:"));
         assert!(!text.contains("abcdefghijklmnopqrstuvwx"));
 
         #[cfg(unix)]

@@ -120,15 +120,46 @@ pub(crate) fn apply_patch_text(prior: &str, args: &PatchFileArgs) -> Result<Stri
 pub fn patch_file(workdir: &Path, args: PatchFileArgs) -> Result<WriteFileOutcome> {
     let path = resolve_write_path(workdir, &args.path)?;
     let prior = prior_content(&path, true)?.unwrap_or_default();
-    let content = apply_patch_text(&prior, &args)?;
-    commit_write(workdir, &path, &args.path, Some(prior.as_str()), &content)
+    // Resolve tagged placeholders against the real disk content BEFORE
+    // matching — patches built from a redacted read (tagged old_string)
+    // previously could never match disk.
+    let (old_string, n_old) =
+        crate::tools::redact::restore_tags(Some(&prior), &args.old_string);
+    let (new_string, n_new) =
+        crate::tools::redact::restore_tags(Some(&prior), &args.new_string);
+    let cleaned = PatchFileArgs {
+        old_string,
+        new_string,
+        ..args.clone()
+    };
+    let content = apply_patch_text(&prior, &cleaned)?;
+    let mut out = commit_write(workdir, &path, &args.path, Some(prior.as_str()), &content);
+    let restored = n_old + n_new;
+    if let Ok(out) = &mut out
+        && restored > 0
+    {
+        out.summary.push_str(&format!(
+            "; restored {restored} redacted placeholder(s) from the file's current contents"
+        ));
+    }
+    out
 }
 
 pub fn write_file(workdir: &Path, args: WriteFileArgs) -> Result<WriteFileOutcome> {
     let path = resolve_write_path(workdir, &args.path)?;
     let existed = path.exists();
     let prior = prior_content(&path, false)?;
-    let mut out = commit_write(workdir, &path, &args.path, prior.as_deref(), &args.content)?;
+    // Tagged placeholders from the model's redacted view are resolved against
+    // the file's current contents (crush write-back parity) — the model can
+    // rewrite a secrets file without corrupting values it must not see.
+    let (content, restored) =
+        crate::tools::redact::restore_tags(prior.as_deref(), &args.content);
+    let mut out = commit_write(workdir, &path, &args.path, prior.as_deref(), &content)?;
+    if restored > 0 {
+        out.summary.push_str(&format!(
+            "; restored {restored} redacted placeholder(s) from the file's current contents"
+        ));
+    }
     if existed && prior.is_none() {
         out.summary
             .push_str("; prior file too large — no backup or diff");
@@ -220,6 +251,57 @@ mod tests {
         .unwrap();
         assert!(out.contains("[truncated at 100 bytes; file size 2048]"), "{out}");
         assert!(out.len() < 300);
+    }
+
+    #[test]
+    fn write_file_restores_redacted_placeholders_from_disk() {
+        // The corruption class crush v1.1.0 fixed: the model reads a secrets
+        // file (values → tagged placeholders), rewrites it, and the real
+        // values must survive on disk without the model ever seeing them.
+        let dir = testdir("untag-write");
+        let real = "API_KEY=supersecretvalue123\nLOG_LEVEL=debug\n";
+        std::fs::write(dir.join(".env"), real).unwrap();
+        let _view = crate::tools::redact::redact_secrets(real);
+        assert!(_view.contains("[REDACTED:"), "{_view}");
+        // The model edits a non-secret line in its redacted view.
+        let edited = _view.replace("LOG_LEVEL=debug", "LOG_LEVEL=info");
+        let out = write_file(
+            &dir,
+            WriteFileArgs {
+                path: ".env".into(),
+                content: edited,
+            },
+        )
+        .unwrap();
+        assert!(out.summary.contains("restored 1 redacted placeholder"), "{}", out.summary);
+        assert_eq!(std::fs::read_to_string(dir.join(".env")).unwrap(), real.replace("debug", "info"));
+    }
+
+    #[test]
+    fn patch_file_applies_edits_built_from_a_redacted_read() {
+        // A patch whose old_string carries the tagged placeholder (built from
+        // a redacted view) previously could never match disk — resolve and go.
+        let dir = testdir("untag-patch");
+        let real = "API_KEY=supersecretvalue123\nLOG_LEVEL=debug\n";
+        std::fs::write(dir.join(".env"), real).unwrap();
+        let _view = crate::tools::redact::redact_secrets(real);
+        let out = patch_file(
+            &dir,
+            PatchFileArgs {
+                path: ".env".into(),
+                old_string: "LOG_LEVEL=debug".into(),
+                new_string: format!("API_KEY={}\nLOG_LEVEL=info", crate::tools::redact::tagged("supersecretvalue123")),
+                replace_all: false,
+            },
+        )
+        .unwrap();
+        assert!(out.summary.contains("restored"), "{}", out.summary);
+        assert!(
+            std::fs::read_to_string(dir.join(".env"))
+                .unwrap()
+                .contains("API_KEY=supersecretvalue123"),
+            "real value preserved"
+        );
     }
 
     #[test]

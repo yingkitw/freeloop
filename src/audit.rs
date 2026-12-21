@@ -70,7 +70,7 @@ mod tests {
         log_shell(&dir, "export API_KEY=sk-abcdefghijklmnopqrstuvwx", "auto", "exit=0");
         let text = std::fs::read_to_string(dir.join(".freeloop/audit.log")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(text.contains("[REDACTED]"));
+        assert!(text.contains("[REDACTED:"));
         assert!(!text.contains("abcdefghijklmnopqrstuvwx"));
     }
 
@@ -99,7 +99,7 @@ mod tests {
         log_shell(&dir, "env", "auto", "AWS_SECRET_ACCESS_KEY=abc123def456ghi");
         let text = std::fs::read_to_string(dir.join(".freeloop/audit.log")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(text.contains("[REDACTED]"), "log: {text}");
+        assert!(text.contains("[REDACTED:"), "log: {text}");
         assert!(!text.contains("abc123def456ghi"));
     }
 

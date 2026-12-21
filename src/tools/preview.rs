@@ -66,9 +66,17 @@ pub(crate) fn preview_write_call(workdir: &Path, name: &str, args: &str) -> Vec<
             let Ok(a) = serde_json::from_str::<WriteFileArgs>(args) else {
                 return Vec::new();
             };
-            let content = resolve_work_output_path(workdir, Path::new(&a.path))
-                .ok()
-                .and_then(|p| honest_prior(&p).and_then(|prior| content_for(&p, &a.path, prior, a.content.clone())));
+            let content = resolve_work_output_path(workdir, Path::new(&a.path)).ok().and_then(
+                |p| {
+                    honest_prior(&p).and_then(|prior| {
+                        // Restore tags exactly as execution will, so the
+                        // approved diff is what lands on disk.
+                        let (content, _) =
+                            crate::tools::redact::restore_tags(prior.as_deref(), &a.content);
+                        content_for(&p, &a.path, prior, content)
+                    })
+                },
+            );
             vec![WritePreview {
                 label: format!("write_file {}", a.path),
                 content,
@@ -96,7 +104,14 @@ pub(crate) fn preview_write_call(workdir: &Path, name: &str, args: &str) -> Vec<
 fn preview_one_patch(workdir: &Path, a: &PatchFileArgs) -> Option<PreviewContent> {
     let path = resolve_work_output_path(workdir, Path::new(&a.path)).ok()?;
     let prior = honest_prior(&path)??; // missing file: patch can't apply either
-    let new = apply_patch_text(&prior, a).ok()?;
+    let (old_string, _) = crate::tools::redact::restore_tags(Some(&prior), &a.old_string);
+    let (new_string, _) = crate::tools::redact::restore_tags(Some(&prior), &a.new_string);
+    let cleaned = PatchFileArgs {
+        old_string,
+        new_string,
+        ..a.clone()
+    };
+    let new = apply_patch_text(&prior, &cleaned).ok()?;
     content_for(&path, &a.path, Some(prior), new)
 }
 
@@ -122,7 +137,16 @@ fn preview_multi(workdir: &Path, edits: &[PatchFileArgs]) -> Vec<WritePreview> {
         let Some((_, running)) = files.get_mut(&edit.path) else {
             continue;
         };
-        let Ok(new) = apply_patch_text(running, edit) else {
+        // Same restore-tags step as execution (patch_file) — keep the
+        // cumulative preview byte-identical to what multi_edit writes.
+        let (old_string, _) = crate::tools::redact::restore_tags(Some(running), &edit.old_string);
+        let (new_string, _) = crate::tools::redact::restore_tags(Some(running), &edit.new_string);
+        let cleaned = PatchFileArgs {
+            old_string,
+            new_string,
+            ..edit.clone()
+        };
+        let Ok(new) = apply_patch_text(running, &cleaned) else {
             files.remove(&edit.path);
             order.retain(|p| p != &edit.path);
             continue;

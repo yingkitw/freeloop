@@ -24,7 +24,7 @@ cargo test verify::
 2. **`escape_controls`** — output contains no `char::is_control()` bytes (terminal injection / forged rows).
 3. **`strip_ansi`** — output never contains U+001B (ESC).
 4. **`metadata_host_denied`** — every host in `DENIED_METADATA_HOSTS` is denied, including bracketed IPv6 form (unit test in `properties.rs`).
-5. **`redact_secrets`** — well-formed `sk-…` tokens with ≥8 body chars do not appear verbatim after redaction (proptest); marker length when present (formal proof).
+5. **`redact_secrets`** — well-formed `sk-…` tokens with ≥8 body chars do not appear verbatim after redaction (proptest); tagged marker length when present (formal proof). Placeholders are tagged (`[REDACTED:<fnv32-of-value>]`) so write tools can restore the real value on disk without exposing it to the model.
 6. **`validate_work_path` / `validate_read_path`** — resolved paths stay under workdir or declared extra read roots (proptest on nested files).
 7. **`filter_tools` / `format_tool_list`** — filtered MCP tools stay a subset of the input; allow/deny lists hold; non-empty catalog listing is byte-bounded and includes the schema hint (formal proof).
 8. **write-policy composition** — concatenating global rules before project rules means a project overlay can never weaken a global verdict: for every path, `eval(global ++ project, p) == eval(global, p)` whenever the global list alone produces a verdict (formal proof over exhaustive rule-list/path domain, `proof_policy_project_never_weakens_global_deny`).

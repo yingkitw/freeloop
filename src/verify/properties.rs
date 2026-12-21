@@ -8,7 +8,7 @@ use proptest::prelude::*;
 use crate::config::{validate_read_path, validate_work_path};
 use crate::agent::context::wire::{stamp_model_label, MODEL_LABEL_MARKER};
 use crate::chat::ApiMessage;
-use crate::tools::redact::{REDACTED, redact_secrets};
+use crate::tools::redact::redact_secrets;
 use crate::tools::shell::{escape_controls, strip_ansi};
 use crate::tools::truncate_bytes;
 use crate::tools::web::{DENIED_METADATA_HOSTS, metadata_host_denied};
@@ -43,7 +43,7 @@ proptest! {
     fn sk_token_redacted(body in "[a-zA-Z0-9_-]{8,40}") {
         let line = format!("key=sk-{body}");
         let out = redact_secrets(&line);
-        prop_assert!(out.contains(REDACTED));
+        prop_assert!(out.contains("[REDACTED:"));
         prop_assert!(!out.contains(&body));
     }
 
