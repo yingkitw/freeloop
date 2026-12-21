@@ -2,6 +2,13 @@
 
 Institutional knowledge for freeloop. Agents should **consult this file before starting work** and **append harvest notes after completing features** (see `AGENTS.md`).
 
+## Type-to-filter model pick (2026-12-21)
+
+- **Zero new state**: the `/model` filter is a pure function of `(app.input, app.model_choices)` computed at render time (`slash/model.rs::model_filter_matches` + `format_model_filter_hint`) — the one-shot `pending_model_pick` flag was already there. Match on model id OR provider name (`provider_name`), case-insensitive substring, list order preserved so "first match" is deterministic and the displayed numbers stay the original `/model <n>` indices.
+- **Ordering rule in `submit_line`**: bare-number parse BEFORE the filter — `"3"` must stay an exact pick, never a filter. Non-matching text falls through to a normal message (the abort path users already know). Rewrite goes through `/model <n>` so cross-provider switches keep provider correctness.
+- **Status hint chain ordering** (`chrome.rs::draw_status`): `app.status` (errors) > slash-command hint > `@`-mention > `$skill` > model-filter (pending) > generic typing hints. The slash/mention/skill hints naturally claim `@`/`$`/`/` inputs, so the filter branch only sees plain text. Status text still passes `escape_controls` — the filter embeds user input.
+- **Test gotcha**: cross-provider model switches resolve ambient API keys (`resolve_runtime_api_key`) — dependent tests must use same-provider choices or skip; the case-insensitivity e2e uses `"KIMI-A"` against a Kimi choice, the MiniMax uppercase-id case lives in the pure-fn unit test only.
+
 ## Publishing to crates.io (2026-12-21)
 
 - **First publish flow that worked**: `cargo publish --dry-run` (dirty tree ok) → commit → clean-tree `cargo publish`. The real publish **refuses a dirty worktree** — don't reach for `--allow-dirty` on the real upload; the published source must exist in git history.
