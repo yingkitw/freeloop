@@ -677,6 +677,12 @@ round 11), Claude Code 2.1.353 (unchanged since round 10), opencode v2.6.6
   `clear`/`memory` arms had no unit tests; `compact_arms_cover_stub_focus_and_empty_digest`
   + `clear_and_memory_arms_run_agent_side` added (memory add goes project-scoped —
   no real-home writes in tests).
+- **TUI immediate-generation path tested** (`compact_focus_generates_in_background_with_event_plumbing`):
+  with a real runtime + event channel wired into `App`, `/compact <focus>`
+  spawns the summary task (`/model`-fetch pattern), does NOT queue, and the
+  spawned task posts `SummaryReady` through the actual channel (dead-endpoint
+  client → fast Err) — both fulfillment paths of the focused summary are now
+  covered end-to-end.
 - Remaining sub-70% modules are integration-covered by design (`acp/*` e2e,
   `exec.rs` spawned-binary e2e, `opencode/*` import e2e) or OS boundaries
   (`clipboard`, `provider.rs` transport).

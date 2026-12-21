@@ -1278,6 +1278,48 @@ mod tests {
     }
 
     #[test]
+    fn compact_focus_generates_in_background_with_event_plumbing() {
+        // With a runtime + event channel (the real TUI), the focused summary
+        // generates immediately via the `/model`-fetch pattern and posts
+        // `SummaryReady` through the real channel — no queueing.
+        let (dir, mut app, mut agent) = fixture::build("compact-rt");
+        agent.push_digest_fact("- asked: \"fix the parser\"".into());
+        // A definitely-dead endpoint: the spawn must reach the event channel
+        // with an error, not hang on the summary call.
+        agent.set_client(crate::provider::LlmClient::new(
+            "http://127.0.0.1:9".into(),
+            "k".into(),
+            "m".into(),
+        ));
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        app.rt = Some(rt.handle().clone());
+        app.ev_tx = Some(tx);
+
+        run_slash("/compact the parser thread", &mut agent, &mut app);
+        assert!(
+            last_ui_content(&agent).contains("generating in the background"),
+            "{}",
+            last_ui_content(&agent)
+        );
+        assert!(agent.pending_summary.is_none(), "spawn path does not queue");
+
+        // The background task ran on the runtime and posted the failure.
+        let ev = rx.blocking_recv().expect("SummaryReady event");
+        match ev {
+            AgentEvent::SummaryReady(Err(e)) => assert!(!e.is_empty(), "{e}"),
+            other => {
+                assert!(
+                    matches!(other, AgentEvent::SummaryReady(_)),
+                    "expected SummaryReady"
+                );
+            }
+        }
+        rt.shutdown_background();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn rewind_drops_last_user_turn() {
         use crate::chat::ApiMessage;
 
