@@ -139,6 +139,11 @@ pub struct Agent {
     /// entry per task (or a single stage-2 LLM summary). Injected wire-only;
     /// persisted so sessions stay resumable across compactions.
     pub(crate) digest_facts: Vec<String>,
+    /// Workdir-relative rule files already injected on demand (nested
+    /// `AGENTS.md`/`CLAUDE.md` — see `turn.rs::record_tool_outcome`).
+    /// Persisted so a resumed session doesn't re-inject files whose tool
+    /// bodies already carry them. `/clear` resets it.
+    pub(crate) nested_rules_seen: Vec<String>,
     /// Queued stage-2 summary job (auto after drops when `[context].auto_summary`,
     /// or `/compact <focus>`); fulfilled by the turn loop before the next request.
     pub(crate) pending_summary: Option<SummaryJob>,
@@ -261,6 +266,7 @@ impl Agent {
             heal_ran: 0,
             wire_window_noted: false,
             digest_facts: Vec::new(),
+            nested_rules_seen: Vec::new(),
             pending_summary: None,
             auto_summary: false,
             auto_continue: true,
@@ -390,6 +396,7 @@ impl Agent {
         self.token_stats = saved.token_stats;
         self.branches = saved.branches;
         self.digest_facts = saved.digest_facts;
+        self.nested_rules_seen = saved.nested_rules_seen;
         self.refresh_context_estimate();
     }
 
@@ -820,6 +827,7 @@ impl Agent {
         self.changed_files.clear();
         self.branches.clear();
         self.digest_facts.clear();
+        self.nested_rules_seen.clear();
         self.pending_summary = None;
         self.context_warned_above = 0;
         self.wire_window_noted = false;
@@ -1034,6 +1042,7 @@ mod streaming_tests {
             token_stats: Default::default(),
             branches: vec![],
             digest_facts: vec![],
+            nested_rules_seen: vec![],
         };
         agent.restore_session(saved);
         let files: Vec<&String> = agent.changed_files().collect();
@@ -1161,6 +1170,7 @@ mod streaming_tests {
             token_stats: Default::default(),
             branches: vec![],
             digest_facts: vec!["## Goal\nresumed task".to_string()],
+            nested_rules_seen: vec![],
         };
         agent.restore_session(saved);
         assert_eq!(agent.digest_facts(), &["## Goal\nresumed task".to_string()]);

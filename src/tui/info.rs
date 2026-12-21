@@ -74,14 +74,16 @@ pub fn session_details(cfg: &AppConfig, api_messages: usize, state: &str) -> Str
 /// columns (middle-truncating the path before touching the right-hand facts).
 pub fn header_lines(cfg: &AppConfig, context_usage: &str, app: &App, width: u16) -> [String; 2] {
     let w = usize::from(width.max(1));
-    let state_label = match app.state {
-        RunState::Ready => "ready".into(),
-        RunState::Busy => app.busy_label(),
-    };
-    let state = if w < 50 && app.state == RunState::Ready {
-        "rdy".to_string()
-    } else {
-        state_label
+    // State is a *word*, never the animated progress label — the spinner,
+    // phase, elapsed time and char count render exactly once, in the status
+    // bar (`busy_label` doc). Rendering `busy_label()` here made one busy
+    // frame print the same string in the header, the transcript and the
+    // status bar (audit 2026-12-21).
+    let state = match app.state {
+        RunState::Ready if w < 50 => "rdy".to_string(),
+        RunState::Ready => "ready".to_string(),
+        RunState::Busy if w < 50 => "bzy".to_string(),
+        RunState::Busy => "busy".to_string(),
     };
     let full1 = format!(
         "freeloop {} · {} · {} · {}",
@@ -122,8 +124,8 @@ pub fn header_compact(cfg: &AppConfig, context_usage: &str, app: &App, width: u1
         return truncate_end("freeloop", w);
     }
     let state_label = match app.state {
-        RunState::Ready => "ready".into(),
-        RunState::Busy => app.busy_label(),
+        RunState::Ready => "ready".to_string(),
+        RunState::Busy => "busy".to_string(),
     };
     let branch = app
         .git_branch

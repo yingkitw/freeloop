@@ -77,7 +77,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, agent: &Agent) {
     transcript::draw_transcript(frame, chunks[1], agent, app);
     let input_area = chrome::draw_input(frame, chunks[2], app);
     if show_status {
-        chrome::draw_status(frame, chunks[3], app, agent);
+        chrome::draw_status(frame, chunks[3], app, agent, header_rows > 0);
     }
 
     if app.state == RunState::Ready && app.pending_write_approval.is_none() && app.pending_approval.is_none() {
@@ -304,20 +304,103 @@ mod tests {
     }
 
     #[test]
-    fn status_bar_shows_ctx_files_and_skills() {
+    fn status_bar_shows_deltas_and_skills() {
         let (mut app, mut agent) = fixture();
         agent.changed_files.insert("src/a.rs".into());
         agent.changed_files.insert("src/b.rs".into());
         agent.turn_skills = vec!["lean".into()];
         let text = draw_text(&mut app, &agent, 100, 24);
-        assert!(text.contains("ctx"), "ctx label missing:\n{text}");
         assert!(text.contains("Δ src/a.rs, src/b.rs"), "files missing:\n{text}");
         assert!(text.contains("$lean"), "skill missing:\n{text}");
 
-        // Busy keeps the same indicators next to the spinner label.
+        // Busy keeps the same indicators next to the progress label.
         app.set_busy();
         let busy = draw_text(&mut app, &agent, 100, 24);
-        assert!(busy.contains("ctx") && busy.contains("Δ"), "busy:\n{busy}");
+        assert!(busy.contains("Δ") && busy.contains("$lean"), "busy:\n{busy}");
+    }
+
+    #[test]
+    fn painted_tool_header_shows_the_path_not_raw_json() {
+        // Render-level pin for R5: the header row a user actually reads must
+        // identify the call (`read_file src/x.rs`), not restate the arguments
+        // JSON one row above the `arguments:` block.
+        let (mut app, mut agent) = fixture();
+        agent.push_ui_message(UiMessage::tool_result(
+            "read_file",
+            r#"{"path":"src/x.rs"}"#,
+            "fn main() {}",
+            None,
+        ));
+        let screen = draw_text(&mut app, &agent, 100, 20);
+        assert!(
+            screen.contains("read_file src/x.rs"),
+            "header summary not semantic:\n{screen}"
+        );
+        assert!(
+            !screen.contains(r#"{"path""#),
+            "raw JSON still in the header:\n{screen}"
+        );
+    }
+
+    #[test]
+    fn context_gauge_is_printed_exactly_once_per_frame() {
+        // Audit 2026-12-21: the header printed `~N ctx est (P%)` and the status
+        // bar printed `~N ctx (P%)` in the same frame — one measurement, two
+        // wordings. The header owns it; the status bar only picks it up when
+        // the header is hidden.
+        let (mut app, agent) = fixture();
+        let big = draw_text(&mut app, &agent, 100, 24);
+        assert_eq!(big.matches("ctx").count(), 1, "duplicated gauge:\n{big}");
+        assert!(big.contains("ctx est"), "header must keep the full label:\n{big}");
+
+        // Header hidden (< 8 rows) but status still drawn (>= 6) → the gauge
+        // moves to the status bar so this layout doesn't lose it. (Below 6
+        // rows neither chrome row exists — nothing fits, unchanged behavior.)
+        let small = draw_text(&mut app, &agent, 60, 7);
+        assert!(!small.contains("freeloop"), "header expected hidden:\n{small}");
+        assert_eq!(small.matches("ctx").count(), 1, "gauge lost:\n{small}");
+        assert!(!small.contains("ctx est"), "status uses the compact label:\n{small}");
+    }
+
+    #[test]
+    fn busy_progress_renders_in_exactly_one_place() {
+        // The repeated-element audit in one assertion: with queued input and
+        // streaming output, a busy frame used to print the spinner five times
+        // and `⠋ streaming · 42 chars` three times verbatim (header, transcript
+        // progress row, status bar), plus the queue count in the status label
+        // as well as the input title.
+        let (mut app, agent) = fixture();
+        app.set_busy();
+        app.status = "streaming".into();
+        app.stream_chars = 42;
+        app.queued.lock().unwrap().push_back(crate::agent::QueuedLine {
+            text: "next".into(),
+            pipeline: false,
+        });
+        let text = draw_text(&mut app, &agent, 110, 24);
+        let spinners = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+            .iter()
+            .map(|g| text.matches(g).count())
+            .sum::<usize>();
+        assert_eq!(spinners, 1, "one animation, not decoration:\n{text}");
+        assert_eq!(
+            text.matches("streaming").count(),
+            1,
+            "phase printed more than once:\n{text}"
+        );
+        assert_eq!(
+            text.matches("42 chars").count(),
+            1,
+            "stream counter duplicated:\n{text}"
+        );
+        assert_eq!(
+            text.matches("queued").count(),
+            1,
+            "queue count belongs to the input title only:\n{text}"
+        );
+        // The state word stays in the header, without the animation.
+        assert!(text.contains("busy"), "header state word missing:\n{text}");
+        assert!(text.contains("Esc or Ctrl+C stop"), "stop hint missing:\n{text}");
     }
 
     #[test]
@@ -365,6 +448,43 @@ mod tests {
         app.input = "4.5".into();
         let text = draw_text(&mut app, &agent, 120, 24);
         assert!(!text.contains("glm-4.5-air"), "{text}");
+    }
+
+    #[test]
+    fn shell_stdout_code_block_is_painted_with_syntax_colors() {
+        // Buffer-level pin for the reported gap: a fenced code block inside
+        // `run_command` stdout rendered as flat body text. The unit tests above
+        // assert the span styles; this asserts the terminal actually PAINTS
+        // them (the "covered but wrong" class a style-only test can't catch).
+        #[cfg(feature = "syntect")]
+        {
+            let (mut app, mut agent) = fixture();
+            agent.push_ui_message(UiMessage::tool_result(
+                "run_command",
+                r#"{"command":"cat notes.md"}"#,
+                "exit=0\n--- stdout ---\nsee this:\n```rust\nfn highlighted_fn() {}\n```\n",
+                None,
+            ));
+            let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
+            term.draw(|f| super::draw(f, &mut app, &agent)).unwrap();
+            let buf = term.backend().buffer();
+            let mut fn_color = None;
+            for y in 0..40 {
+                let row: String = (0..120)
+                    .map(|x| buf.cell((x, y)).unwrap().symbol().to_string())
+                    .collect();
+                if let Some(col) = row.find("fn highlighted_fn") {
+                    fn_color = buf.cell((col as u16, y)).unwrap().fg.into();
+                    break;
+                }
+            }
+            let fg = fn_color.expect("code line never painted");
+            assert!(
+                fg != ratatui::style::Color::Reset
+                    && Some(fg) != Some(crate::tui::theme::active().text),
+                "`fn` painted in the plain body color {fg:?} — no syntax highlight"
+            );
+        }
     }
 
     #[test]

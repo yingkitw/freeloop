@@ -36,6 +36,11 @@ pub struct SessionFile {
     /// resumed session keeps the same task memory. `default` = v1 files.
     #[serde(default)]
     pub digest_facts: Vec<String>,
+    /// Workdir-relative rule files already injected on demand (nested
+    /// `AGENTS.md`/`CLAUDE.md`) — persisted so a resumed session doesn't
+    /// re-inject. `default` = older files.
+    #[serde(default)]
+    pub nested_rules_seen: Vec<String>,
 }
 
 pub fn sessions_dir() -> PathBuf {
@@ -119,6 +124,7 @@ fn save_to(agent: &Agent, workdir: &Path, path: &Path) -> Result<()> {
         token_stats: agent.token_summary().stats,
         branches: agent.branches().to_vec(),
         digest_facts: agent.digest_facts().to_vec(),
+        nested_rules_seen: agent.nested_rules_seen.clone(),
     };
     let json = serde_json::to_string_pretty(&file).context("serialize session")?;
     // Temp file + same-dir rename: a crash leaves old or new, never half JSON.
@@ -303,6 +309,7 @@ mod tests {
             token_stats: TokenStats::default(),
             branches: vec![],
             digest_facts: vec![],
+            nested_rules_seen: vec![],
         };
         let json = serde_json::to_string(&file).unwrap();
         let again: SessionFile = serde_json::from_str(&json).unwrap();
@@ -323,6 +330,7 @@ mod tests {
             token_stats: TokenStats::default(),
             branches: vec![],
             digest_facts: vec![],
+            nested_rules_seen: vec![],
         }
     }
 

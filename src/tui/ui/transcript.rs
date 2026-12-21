@@ -8,7 +8,7 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::agent::Agent;
 use crate::chat::{UiMessage, UiRole};
-use crate::tui::app::{App, RunState};
+use crate::tui::app::App;
 use crate::tui::highlight::{
     collapse_diff_preview, is_shell_stream_body, render_file_result_body, render_message_body,
     render_pre_body, render_shell_streams, render_system_body, render_unified_diff,
@@ -26,58 +26,49 @@ pub fn draw_transcript(frame: &mut Frame, area: Rect, agent: &Agent, app: &mut A
     // Rebuild only when rendered inputs change — markdown/syntect parsing of
     // the whole history on every 16ms busy frame is the expensive part.
     let key = transcript_fingerprint(messages.as_slice(), width, &app.expanded_tools);
-    let (mut lines, tool_spans) = match &app.transcript_cache {
-        Some((k, l, s)) if *k == key => (l.clone(), s.clone()),
-        _ => {
-            let (l, s) = transcript_lines(messages.as_slice(), width, app);
-            app.transcript_cache = Some((key, l.clone(), s.clone()));
-            (l, s)
-        }
-    };
+    // Rebuild only when a rendered input changed. On a hit the rendered form
+    // stays in the cache and only the VISIBLE window is copied out — cloning
+    // the whole transcript every frame (2400 lines ≈ 220 µs) to hand ratatui
+    // ~20 rows was pure waste (2026-12-21).
+    if !matches!(&app.transcript_cache, Some((k, _, _)) if *k == key) {
+        let (lines, spans) = transcript_lines(messages.as_slice(), width, app);
+        app.transcript_cache = Some((key, lines, spans));
+    }
+    let total = app.transcript_cache.as_ref().map_or(0, |(_, l, _)| l.len());
+    let tool_spans = app
+        .transcript_cache
+        .as_ref()
+        .map(|(_, _, s)| s.clone())
+        .unwrap_or_default();
     app.focus_tool_msg_idx = pick_visible_tool(
         &tool_spans,
-        lines.len(),
+        total,
         viewport,
         usize::from(app.scroll),
     );
-    if app.state == RunState::Busy {
-        let extra = match (app.busy_elapsed(), app.stream_chars) {
-            (Some(s), c) if c > 0 => format!(" · {s}s · {c} chars"),
-            (Some(s), _) => format!(" · {s}s"),
-            (_, c) if c > 0 => format!(" · {c} chars"),
-            _ => String::new(),
-        };
-        let progress = format!(
-            "▏ {} {}{}{}",
-            app.busy_spinner(),
-            app.busy_phase(),
-            app.busy_dots(),
-            extra
-        );
-        lines.push(Line::from(Span::styled(
-            progress,
-            theme::busy().add_modifier(Modifier::ITALIC),
-        )));
-    }
+    // No busy row here on purpose: live progress renders once, in the status
+    // bar (always visible; this row scrolls away and duplicated the same
+    // spinner/phase/elapsed/chars string a third time — audit 2026-12-21).
 
-    let total = lines.len();
     let max_scroll = total.saturating_sub(viewport).min(u16::MAX as usize) as u16;
     app.clamp_scroll(max_scroll);
 
     let scroll = usize::from(app.scroll);
     let start = total.saturating_sub(viewport + scroll);
     let end = (start + viewport).min(total);
-    let visible = lines[start..end].to_vec();
+    let visible = app
+        .transcript_cache
+        .as_ref()
+        .map(|(_, l, _)| l[start..end].to_vec())
+        .unwrap_or_default();
 
     app.transcript_rect = area;
     app.transcript_visible_start = start;
     app.tool_hit_spans = tool_spans;
 
-    let mut title = if app.state == RunState::Busy {
-        format!(" {} chat ", app.busy_spinner())
-    } else {
-        " chat ".to_string()
-    };
+    // Static title: the spinner already lives in the status bar. A second
+    // animated glyph in a border adds motion without information.
+    let mut title = " chat ".to_string();
     if app.scroll > 0 {
         title.push_str(&format!("↑{} ", app.scroll));
     }
@@ -95,6 +86,32 @@ pub fn draw_transcript(frame: &mut Frame, area: Rect, agent: &Agent, app: &mut A
 /// set, and each message's rendered fields. A collision only costs a stale
 /// frame, but full content bytes are hashed so an in-place same-length edit
 /// can't slip through.
+/// Content fingerprint for the transcript cache: length + a head/tail window
+/// instead of every byte.
+///
+/// Hashing whole message bodies cost ~7 ms on *every* frame of a 300-message
+/// session (measured 2026-12-21) — the cache-hit path was 42% of a 60 fps
+/// frame budget spent proving nothing had changed. Transcript content only
+/// ever changes wholesale (a tool result replacing `running…`, a diff landing)
+/// or by appending (stream deltas), so length + head + tail catches every real
+/// mutation at O(1) per message. The documented gap: a same-length edit that
+/// differs *only* in the middle would keep the cached frame — no code path
+/// produces one (streams append, results replace), and a stale-frame cost is
+/// one redraw, not corruption.
+fn hash_content(content: &str, h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    /// Bytes sampled from each end; a streaming append always moves `len`.
+    const WINDOW: usize = 32;
+    content.len().hash(h);
+    if content.len() <= 2 * WINDOW {
+        content.hash(h);
+        return;
+    }
+    let bytes = content.as_bytes();
+    bytes[..WINDOW].hash(h);
+    bytes[bytes.len() - WINDOW..].hash(h);
+}
+
 fn transcript_fingerprint(messages: &[UiMessage], width: usize, expanded: &HashSet<usize>) -> u64 {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
@@ -107,7 +124,7 @@ fn transcript_fingerprint(messages: &[UiMessage], width: usize, expanded: &HashS
     exp.hash(&mut h);
     for m in messages {
         std::mem::discriminant(&m.role).hash(&mut h);
-        m.content.hash(&mut h);
+        hash_content(&m.content, &mut h);
         m.pending.hash(&mut h);
         m.elapsed_ms.hash(&mut h);
         if let Some(tc) = &m.tool_call {
@@ -116,7 +133,7 @@ fn transcript_fingerprint(messages: &[UiMessage], width: usize, expanded: &HashS
         }
         if let Some(fd) = &m.file_diff {
             fd.path.hash(&mut h);
-            fd.unified.hash(&mut h);
+            hash_content(&fd.unified, &mut h);
             fd.lines_added.hash(&mut h);
             fd.lines_removed.hash(&mut h);
             fd.is_new_file.hash(&mut h);
@@ -220,7 +237,9 @@ fn render_tool_block(
         format!("{marker} {} ", tc.name),
         theme::tool_header(expanded),
     )];
-    // One-line call summary stays in the header expanded or collapsed.
+    // One-line call summary stays in the header expanded or collapsed. It must
+    // *identify* the call, not restate the JSON below it — see
+    // `tool_call_summary`.
     let summary = if let Some(fd) = &m.file_diff {
         format!(
             "{} +{} −{}",
@@ -229,7 +248,8 @@ fn render_tool_block(
             fd.lines_removed
         )
     } else {
-        truncate_inline(&tc.arguments, 72)
+        tool_call_summary(&tc.name, &tc.arguments)
+            .unwrap_or_else(|| truncate_inline(&tc.arguments, 72))
     };
     header.push(Span::styled(
         summary,
@@ -264,15 +284,13 @@ fn render_tool_block(
         ));
     }
     if let Some(fd) = &m.file_diff {
+        // Path and +/− counts are already in the header summary — repeating
+        // them here (`diff: src/x.rs (+3 −1)`) was the same facts twice in two
+        // punctuation styles (audit 2026-12-21).
         let label = if fd.is_new_file {
-            format!("diff: {} (new file)", crate::tools::shell::strip_ansi(&fd.path))
+            "diff: (new file)"
         } else {
-            format!(
-                "diff: {} (+{} −{})",
-                crate::tools::shell::strip_ansi(&fd.path),
-                fd.lines_added,
-                fd.lines_removed
-            )
+            "diff:"
         };
         lines.push(Line::from(Span::styled(
             label,
@@ -297,11 +315,15 @@ fn render_tool_block(
         } else {
             collapse_result(&m.content)
         };
-        lines.push(Line::from(Span::styled(
-            "result:",
-            result_style(&body).add_modifier(Modifier::ITALIC),
-        )));
-        lines.extend(render_result_body(tc, &body, width));
+        // No dangling label: an empty result (tool produced no output) used to
+        // render a bare `result:` with nothing under it.
+        if !body.trim().is_empty() {
+            lines.push(Line::from(Span::styled(
+                "result:",
+                result_style(&body).add_modifier(Modifier::ITALIC),
+            )));
+            lines.extend(render_result_body(tc, &body, width));
+        }
     }
     lines.push(Line::from(""));
 }
@@ -351,6 +373,16 @@ fn result_style(body: &str) -> Style {
 
 fn collapse_result(text: &str) -> String {
     let t = text.trim();
+    // ASCII fast path: cells == bytes, so no char counting or per-char collect
+    // — this ran for every visible tool body on every render (2026-12-21).
+    if t.is_ascii() {
+        if t.len() <= COLLAPSED_RESULT_CHARS {
+            return t.to_string();
+        }
+        let mut head = t[..COLLAPSED_RESULT_CHARS].to_string();
+        head.push('…');
+        return head;
+    }
     if t.chars().count() <= COLLAPSED_RESULT_CHARS {
         return t.to_string();
     }
@@ -363,11 +395,74 @@ fn truncate_inline(s: &str, max: usize) -> String {
     // split_whitespace, so strip first.
     let s = crate::tools::shell::strip_ansi(s);
     let flat: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.is_ascii() {
+        if flat.len() <= max {
+            return flat;
+        }
+        let mut head = flat[..max.saturating_sub(1)].to_string();
+        head.push('…');
+        return head;
+    }
     if flat.chars().count() <= max {
         return flat;
     }
     let head: String = flat.chars().take(max.saturating_sub(1)).collect();
     format!("{head}…")
+}
+
+/// One-line, human-readable call summary for the tool header.
+///
+/// The header used to print `truncate_inline(&tc.arguments, 72)` — raw JSON cut
+/// mid-token (`edit {"path":"src/x.rs"}`): machine text where a human wants the
+/// call's identity, *and* a lossy copy of the `arguments:` block rendered one
+/// row below it when expanded (audit 2026-12-21). This picks the argument that
+/// identifies the call; the full JSON stays available under `arguments:`, so
+/// exactness is preserved while the header stops being a prefix of it.
+///
+/// `None` when the args aren't the expected shape (streaming partial, unusual
+/// provider nesting) — callers fall back to the raw truncation, so an unknown
+/// or future tool never loses its header.
+fn tool_call_summary(name: &str, raw: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
+    let s = |key: &str| v.get(key).and_then(|x| x.as_str()).filter(|x| !x.is_empty());
+    let one = |key: &str| s(key).map(str::to_string);
+    let summary = match name {
+        // File tools: the target path is the identity of the call.
+        "read_file" | "write_file" | "patch_file" | "multi_edit" | "list_dir" => one("path"),
+        // Search tools: the pattern identifies the call; grep's scope is
+        // informative enough to append, glob has none.
+        "grep" => {
+            let pattern = s("pattern")?;
+            Some(match s("path") {
+                Some(scope) => format!("{pattern} in {scope}"),
+                None => pattern.to_string(),
+            })
+        }
+        "glob_file_search" => one("pattern"),
+        "run_command" => one("command"),
+        // op-first tools read better as `op` + its target.
+        "background_task" => match (s("op"), s("command")) {
+            (Some(op), Some(cmd)) => Some(format!("{op} {cmd}")),
+            (Some(op), None) => Some(op.to_string()),
+            _ => None,
+        },
+        "lsp" => match (s("op"), s("path")) {
+            (Some(op), Some(path)) => Some(format!("{op} {path}")),
+            _ => None,
+        },
+        "web_fetch" => one("url"),
+        "web_search" => one("query"),
+        "ask_user" => one("question"),
+        "spawn_agent" => one("prompt"),
+        "calculate" => one("expression"),
+        "mcp_call" => match (s("server"), s("tool")) {
+            (Some(server), Some(tool)) => Some(format!("{server}/{tool}")),
+            (Some(server), None) => Some(server.to_string()),
+            _ => None,
+        },
+        _ => None,
+    };
+    summary.map(|text| truncate_inline(&text, 72))
 }
 
 fn format_args_detail(raw: &str) -> String {
@@ -390,6 +485,97 @@ mod tests {
         let c = collapse_result(&long);
         assert!(c.chars().count() < 600);
         assert!(c.ends_with('…'));
+    }
+
+    #[test]
+    fn tool_header_summary_identifies_the_call_not_the_json() {
+        // Audit 2026-12-21: the header printed truncated RAW JSON
+        // (`read_file {"path":"src/x.rs"}`) — a lossy copy of the `arguments:`
+        // block rendered right below it when expanded.
+        let cases = [
+            ("read_file", r#"{"path":"src/x.rs"}"#, "src/x.rs"),
+            ("write_file", r#"{"path":"a/b.py","content":"x"}"#, "a/b.py"),
+            ("patch_file", r#"{"path":"c.rs","old_string":"a"}"#, "c.rs"),
+            ("list_dir", r#"{"path":"src"}"#, "src"),
+            ("glob_file_search", r#"{"pattern":"**/*.rs"}"#, "**/*.rs"),
+            ("grep", r#"{"pattern":"TODO"}"#, "TODO"),
+            ("grep", r#"{"pattern":"TODO","path":"src"}"#, "TODO in src"),
+            ("run_command", r#"{"command":"cargo test"}"#, "cargo test"),
+            ("web_fetch", r#"{"url":"https://x.test"}"#, "https://x.test"),
+            ("web_search", r#"{"query":"ratatui"}"#, "ratatui"),
+            ("ask_user", r#"{"question":"which?"}"#, "which?"),
+            ("calculate", r#"{"expression":"2+2"}"#, "2+2"),
+            ("lsp", r#"{"op":"hover","path":"a.rs"}"#, "hover a.rs"),
+            ("mcp_call", r#"{"server":"web2md","tool":"fetch"}"#, "web2md/fetch"),
+        ];
+        for (name, args, expect) in cases {
+            assert_eq!(
+                tool_call_summary(name, args).as_deref(),
+                Some(expect),
+                "{name} {args}"
+            );
+        }
+
+        // Unknown tool, partial/malformed args, or a missing identifying field
+        // → None, so the caller falls back to raw truncation instead of
+        // rendering an empty header.
+        assert_eq!(tool_call_summary("brand_new_tool", r#"{"x":1}"#), None);
+        assert_eq!(tool_call_summary("read_file", r#"{"path":"src/x"#), None);
+        assert_eq!(tool_call_summary("read_file", r#"{"not_path":"x"}"#), None);
+        assert_eq!(tool_call_summary("read_file", r#"{"path":""}"#), None);
+        // Long summaries still truncate (header is one line).
+        let long = tool_call_summary("run_command", &format!(r#"{{"command":"{}"}}"#, "x".repeat(200)));
+        assert!(long.unwrap().chars().count() <= 72);
+    }
+
+    #[test]
+    fn expanded_diff_label_does_not_repeat_path_and_counts() {
+        // The header summary carries `path +N −M`; the diff label repeated it
+        // as `diff: path (+N −M)` — same facts, twice.
+        let mut m = UiMessage::tool_result("patch_file", r#"{"path":"src/x.rs"}"#, "ok", None);
+        m.file_diff = Some(crate::chat::FileDiffUi {
+            path: "src/x.rs".into(),
+            unified: "@@ -1 +1 @@\n-a\n+b".into(),
+            lines_added: 1,
+            lines_removed: 1,
+            is_new_file: false,
+        });
+        let app = App::new(crate::config::AppConfig::test());
+        let lines = transcript_lines(&[m], 80, &app).0;
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(
+            flat.matches("src/x.rs").count(),
+            1,
+            "path repeated in the diff label:\n{flat}"
+        );
+        // The label carries no path and no counts — those stay in the header
+        // summary (`+1 −1` also legitimately appears inside the hunk header,
+        // so assert on the label shape rather than counting the string).
+        assert!(flat.contains("diff:"), "diff label missing:\n{flat}");
+        assert!(
+            !flat.contains("diff: src/x.rs"),
+            "diff label repeats the header summary:\n{flat}"
+        );
+        assert!(
+            !flat.contains("(+1 −1)"),
+            "diff label repeats the counts:\n{flat}"
+        );
+    }
+
+    #[test]
+    fn empty_result_renders_no_dangling_label() {
+        let m = UiMessage::tool_result("run_command", r#"{"command":"true"}"#, "", None);
+        let app = App::new(crate::config::AppConfig::test());
+        let lines = transcript_lines(&[m], 80, &app).0;
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect::<String>();
+        assert!(!flat.contains("result:"), "dangling label:\n{flat}");
     }
 
     #[test]

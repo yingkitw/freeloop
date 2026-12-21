@@ -299,7 +299,16 @@ impl App {
         if s >= 1 { Some(s) } else { None }
     }
 
-    /// Status bar / header label while `Busy`.
+    /// THE live-progress label. Rendered in exactly one place — the status bar
+    /// (`chrome::draw_status`), the only chrome that is never hidden (the
+    /// header disappears on tiny terminals, the transcript row scrolls away).
+    /// Before this was canonical it was rebuilt independently in the header,
+    /// the transcript progress row and the status bar, so one busy frame could
+    /// print the same `⠋ streaming · 42 chars` three times and a spinner five
+    /// times (audit 2026-12-21). Do not re-render it elsewhere.
+    ///
+    /// `queued` is deliberately NOT here: the pending-input count belongs to
+    /// the input block title, where the user types the next line.
     pub fn busy_label(&self) -> String {
         let mut label = format!(
             "{} {}{}",
@@ -312,10 +321,6 @@ impl App {
         }
         if self.stream_chars > 0 {
             label.push_str(&format!(" · {} chars", self.stream_chars));
-        }
-        let queued_n = self.queued.lock().unwrap().len();
-        if queued_n > 0 {
-            label.push_str(&format!(" · queued {queued_n}"));
         }
         label
     }

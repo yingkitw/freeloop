@@ -609,6 +609,12 @@ impl Agent {
             file_diff,
         ));
         let mut api_body = super::context::truncate_tool_api(body);
+        // On-demand nested rules ride the API copy only (UI row unchanged —
+        // same split as `@` attachments). Appended AFTER truncation so the
+        // rules always land intact even when the tool body itself is capped.
+        if NESTED_RULES_TOOLS.contains(&name) {
+            api_body.push_str(&self.nested_rules_suffix(args));
+        }
         if let Some(pat) = crate::tools::injection::detect(body) {
             self.push_system(format!(
                 "tool `{name}` output matched injection pattern {pat:?} — flagged for the model"
@@ -617,6 +623,49 @@ impl Agent {
         }
         self.api_history.push(ApiMessage::tool_result(call_id, name, api_body));
     }
+
+    /// On-demand nested rules for a file tool's arguments: every rule file
+    /// between the touched path and the workdir root (nearest first),
+    /// each injected once per session (`nested_rules_seen` dedup). Returns
+    /// the appended block (empty when nothing new applies).
+    fn nested_rules_suffix(&mut self, args: &str) -> String {
+        let mut out = String::new();
+        for target in rule_target_paths(args) {
+            for (rel, body) in super::workdir_context::nested_rules_for(&self.workdir, &target) {
+                if self.nested_rules_seen.iter().any(|s| s == &rel) {
+                    continue;
+                }
+                out.push_str(&format!("\n\n[rules: {rel}]\n{body}"));
+                self.nested_rules_seen.push(rel);
+            }
+        }
+        // Bounded: a sprawling session can't grow the list forever.
+        while self.nested_rules_seen.len() > NESTED_RULES_SEEN_MAX {
+            self.nested_rules_seen.remove(0);
+        }
+        out
+    }
+}
+
+/// Path arguments a nested-rules load keys off: `path` (read/write/patch/
+/// list_dir) plus every `patches[].path` (multi_edit). Unknown shapes are
+/// skipped — the tools themselves reject them.
+fn rule_target_paths(args: &str) -> Vec<std::path::PathBuf> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(args) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if let Some(p) = v.get("path").and_then(serde_json::Value::as_str) {
+        out.push(std::path::PathBuf::from(p));
+    }
+    if let Some(patches) = v.get("patches").and_then(serde_json::Value::as_array) {
+        for p in patches {
+            if let Some(p) = p.get("path").and_then(serde_json::Value::as_str) {
+                out.push(std::path::PathBuf::from(p));
+            }
+        }
+    }
+    out
 }
 
 /// `(command, needed_interactive_approval)` for `run_command` calls — audit context.
@@ -774,6 +823,21 @@ fn loggable_tool_failure(body: &str) -> bool {
 
 /// Write/edit tools whose success triggers the configured post-edit check.
 const HEAL_TOOLS: &[&str] = &["write_file", "patch_file", "multi_edit"];
+
+/// File-touching tools that pull nested `AGENTS.md`/`CLAUDE.md` rules into
+/// their API result on demand (Codex/OpenCode/Claude Code monorepo parity).
+/// `grep`/`glob_file_search` are deliberately excluded: scattered matches
+/// don't mark a working area the way opening or editing a file does
+/// (Claude Code counts Read/Write/Edit-equivalent tools only).
+const NESTED_RULES_TOOLS: &[&str] = &[
+    "read_file",
+    "write_file",
+    "patch_file",
+    "multi_edit",
+    "list_dir",
+];
+/// Cap on remembered injected rule files (FIFO past it).
+const NESTED_RULES_SEEN_MAX: usize = 128;
 
 /// Tools denied outright in plan/read-only mode (`/plan`, `--read-only`).
 /// `todo_write` stays — it's session scratch, not a file or shell change.
@@ -1158,6 +1222,118 @@ mod model_tests {
         a.record_tool_outcome("read_file", "{}", "c2", "ok", None);
         let files: Vec<&String> = a.changed_files().collect();
         assert_eq!(files, ["src/a.rs"], "only diff-bearing tools count");
+    }
+
+    /// Workdir fixture with a nested rules tree + a real file to touch.
+    fn nested_rules_workdir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("freeloop-rules-turn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("packages/web/src")).unwrap();
+        std::fs::write(dir.join("packages/web/AGENTS.md"), "web: run pnpm test").unwrap();
+        std::fs::write(dir.join("packages/web/src/a.rs"), "fn a() {}").unwrap();
+        dir
+    }
+
+    #[test]
+    fn nested_rules_ride_api_copy_only_and_dedup() {
+        let dir = nested_rules_workdir();
+        let mut a = Agent::new(
+            MockModel::text("m", "hi"),
+            Arc::from(dir.as_path()),
+            ShellPolicy::default(),
+        );
+        let args = r#"{"path":"packages/web/src/a.rs"}"#;
+        a.start_tool_ui("read_file", args);
+        a.record_tool_outcome("read_file", args, "c1", "file body", None);
+
+        let api_body = a.api_history.last().unwrap().text_content().unwrap();
+        assert!(
+            api_body.contains("[rules: packages/web/AGENTS.md]\nweb: run pnpm test"),
+            "rules appended to API body: {api_body}"
+        );
+        // UI copy stays the plain tool body (same API-only split as @-mentions).
+        let ui = a.ui_history.lock().unwrap();
+        assert_eq!(ui.last().unwrap().content, "file body");
+        drop(ui);
+
+        // Second touch in the same directory: deduped, no second block.
+        a.start_tool_ui("read_file", args);
+        a.record_tool_outcome("read_file", args, "c2", "again", None);
+        let api_body = a.api_history.last().unwrap().text_content().unwrap();
+        assert_eq!(api_body, "again", "deduped: {api_body}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nested_rules_follow_multi_edit_patch_paths() {
+        let dir = nested_rules_workdir();
+        let mut a = Agent::new(
+            MockModel::text("m", "hi"),
+            Arc::from(dir.as_path()),
+            ShellPolicy::default(),
+        );
+        let args = r#"{"patches":[{"path":"packages/web/src/a.rs","old_string":"a","new_string":"b"}]}"#;
+        a.start_tool_ui("multi_edit", args);
+        a.record_tool_outcome("multi_edit", args, "c1", "2 patches applied", None);
+        let api_body = a.api_history.last().unwrap().text_content().unwrap();
+        assert!(api_body.contains("[rules: packages/web/AGENTS.md]"), "{api_body}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nested_rules_skip_non_file_tools_and_unresolved_paths() {
+        let dir = nested_rules_workdir();
+        let mut a = Agent::new(
+            MockModel::text("m", "hi"),
+            Arc::from(dir.as_path()),
+            ShellPolicy::default(),
+        );
+        // run_command is not a rules trigger even when a path appears in args.
+        a.start_tool_ui("run_command", "{}");
+        a.record_tool_outcome("run_command", r#"{"command":"cat packages/web/AGENTS.md"}"#, "c1", "out", None);
+        assert!(!a.api_history.last().unwrap().text_content().unwrap().contains("[rules:"));
+        // A rules-trigger tool whose path resolves to nothing injects nothing.
+        a.start_tool_ui("read_file", "{}");
+        a.record_tool_outcome("read_file", r#"{"path":"does/not/exist.rs"}"#, "c2", "error: no file", None);
+        assert!(!a.api_history.last().unwrap().text_content().unwrap().contains("[rules:"));
+        assert!(a.nested_rules_seen.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nested_rules_survive_session_restore_without_reinjecting() {
+        let dir = nested_rules_workdir();
+        let mut a = Agent::new(
+            MockModel::text("m", "hi"),
+            Arc::from(dir.as_path()),
+            ShellPolicy::default(),
+        );
+        let args = r#"{"path":"packages/web/src/a.rs"}"#;
+        a.record_tool_outcome("read_file", args, "c1", "body", None);
+        assert_eq!(a.nested_rules_seen, ["packages/web/AGENTS.md"]);
+
+        // Round-trip through a session file (serde default keeps old files loadable).
+        let saved = crate::session::SessionFile {
+            version: 1,
+            workdir: dir.clone(),
+            api_history: vec![],
+            ui_history: vec![],
+            token_stats: Default::default(),
+            branches: vec![],
+            digest_facts: vec![],
+            nested_rules_seen: a.nested_rules_seen.clone(),
+        };
+        let json = serde_json::to_string(&saved).unwrap();
+        let loaded: crate::session::SessionFile = serde_json::from_str(&json).unwrap();
+        let mut b = Agent::new(
+            MockModel::text("m", "hi"),
+            Arc::from(dir.as_path()),
+            ShellPolicy::default(),
+        );
+        b.restore_session(loaded);
+        b.record_tool_outcome("read_file", args, "c2", "body2", None);
+        assert!(!b.api_history.last().unwrap().text_content().unwrap().contains("[rules:"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

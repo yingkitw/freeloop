@@ -46,22 +46,27 @@ pub fn draw_header(frame: &mut Frame, area: Rect, app: &App, agent: &Agent, rows
 
 /// Returns the inner rect of the input block for cursor placement.
 /// Busy input-block title — affordance truth plus a live queued count.
-pub fn busy_input_title(queued: usize, spinner: &str, max_cols: usize) -> String {
+///
+/// Deliberately spinner-free: the animated glyph lives only in the status bar
+/// (`App::busy_label`). The queued count lives only here — it is about *this*
+/// control, and duplicating it into the status label made a single frame print
+/// "3 queued" three times (audit 2026-12-21).
+pub fn busy_input_title(queued: usize, max_cols: usize) -> String {
     if max_cols <= 1 {
         return String::new();
     }
     let full = if queued > 0 {
-        format!(" {spinner} {queued} queued · Enter steers ")
+        format!(" {queued} queued · Enter steers ")
     } else {
-        format!(" {spinner} input · type to steer ")
+        " input · type to steer ".to_string()
     };
     if display_width(&full) <= max_cols {
         return full;
     }
     let short = if queued > 0 {
-        format!(" {spinner} {queued} queued ")
+        format!(" {queued} queued ")
     } else {
-        format!(" {spinner} input ")
+        " input ".to_string()
     };
     if display_width(&short) <= max_cols {
         short
@@ -72,11 +77,7 @@ pub fn busy_input_title(queued: usize, spinner: &str, max_cols: usize) -> String
 
 pub fn draw_input(frame: &mut Frame, area: Rect, app: &App) -> Rect {
     let busy_input_title = if app.state == RunState::Busy {
-        busy_input_title(
-            app.queued.lock().unwrap().len(),
-            app.busy_spinner(),
-            usize::from(area.width),
-        )
+        busy_input_title(app.queued.lock().unwrap().len(), usize::from(area.width))
     } else {
         String::new()
     };
@@ -240,7 +241,18 @@ pub(crate) fn input_cursor_at_end(input: &str, width: u16) -> (usize, usize) {
     (usize::from(pos.y), usize::from(pos.x))
 }
 
-pub fn draw_status(frame: &mut Frame, area: Rect, app: &App, agent: &Agent) {
+/// `header_visible` decides who owns the context gauge: the header prints the
+/// full session line (`N msg · ~X ctx est (P%) · session · last`), so the
+/// status bar must NOT repeat the same estimate in a second wording. Only when
+/// the header is hidden (tiny terminals) does the status bar pick it up, so no
+/// layout ever loses the gauge. Audit 2026-12-21: both printed it every frame.
+pub fn draw_status(
+    frame: &mut Frame,
+    area: Rect,
+    app: &App,
+    agent: &Agent,
+    header_visible: bool,
+) {
     let style = if app.state == RunState::Busy {
         theme::busy()
     } else if !app.status.is_empty() {
@@ -248,12 +260,17 @@ pub fn draw_status(frame: &mut Frame, area: Rect, app: &App, agent: &Agent) {
     } else {
         theme::hint()
     };
-    // Always-on session indicators: context estimate, files changed by
-    // write/edit tools this session, and `$skill`s attached to the latest turn.
-    let ctx = crate::agent::context_compact_text(
-        agent.token_summary(),
-        crate::config::model_context_window(&app.config.model),
-    );
+    // Indicators: context estimate only when the header is gone, files changed
+    // by write/edit tools this session, and `$skill`s attached to the latest
+    // turn. Actions and deltas belong here; session stats belong to the header.
+    let ctx = if header_visible {
+        String::new()
+    } else {
+        crate::agent::context_compact_text(
+            agent.token_summary(),
+            crate::config::model_context_window(&app.config.model),
+        )
+    };
     let changed: Vec<&String> = agent.changed_files().collect();
     let files = if changed.is_empty() {
         String::new()
@@ -322,10 +339,15 @@ pub fn draw_status(frame: &mut Frame, area: Rect, app: &App, agent: &Agent) {
         } else {
             "/help · q quit".into()
         }
-    } else if w >= 60 {
-        format!("{} · Esc or Ctrl+C stop", app.busy_label())
     } else {
-        app.busy_label()
+        // The live progress string is built once (`App::busy_label`) and shown
+        // once — here. Keep the stop affordance next to it.
+        let label = app.busy_label();
+        if w >= display_width(&label) + 26 {
+            format!("{label} · Esc or Ctrl+C stop")
+        } else {
+            label
+        }
     };
     // Progressive degradation keeps `ctx` and the hint legible on narrow
     // terminals instead of truncating the whole line at the right edge.
