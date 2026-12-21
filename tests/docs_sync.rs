@@ -70,7 +70,7 @@ const TOOLS: &[&str] = &[
 const SLASH: &[&str] = &[
     "help", "clear", "cwd", "cd", "todo", "editor", "status", "model", "context", "reload", "quiet",
     "skills", "export", "copy", "diff", "theme", "compact", "rewind", "branch", "undo", "plan",
-    "fork", "resume", "quit", "trust", "memory", "review", "init", "doctor",
+    "fork", "resume", "quit", "trust", "memory", "review", "init", "doctor", "yolo",
 ];
 
 #[test]

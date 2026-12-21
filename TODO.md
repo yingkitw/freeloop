@@ -811,3 +811,24 @@ round 11), Claude Code 2.1.353 (unchanged since round 10), opencode v2.6.6
   a queued steer (input title + live `1 queued · Enter steers` count) and
   Ready with the composer placeholder at h=8/10/12.
 - 725 tests green; clippy zero.
+
+## Round 17 — auto-approval (2026-12-20, user report "alot of approval comes up")
+
+- **The approval surface**: shell `y/n` batches (`[shell].require_approval` /
+  restrictive allowlist) and write batches (every `write_file`/`patch_file`/
+  `multi_edit`) prompt interactively. Writes have an in-session "Always"
+  memory (`writes_always_approved`), shell has `require_approval=false` as
+  default — the prompts the user sees are mostly writes.
+- **Fix**: `auto_approve` (global config, default off) + TUI `/yolo`
+  session toggle. Answers would-be prompts automatically: shell batches →
+  yes, write batches → Always. **Guardrails preserved**: `[[policy]]` deny
+  rules win first-match (no prompt, no memory), shell deny lists still
+  block, headless/exec stays fail-closed (exec keeps `--approve-shell`).
+- Resolver short-circuits: `resolve_shell_approvals(..., auto)` /
+  `resolve_write_approvals(..., auto)` answer without touching the event
+  channel (asserted by unit tests — no CommandApproval/WriteApproval event
+  may reach the UI under auto-approve) and only when an interactive consumer
+  exists.
+- `/yolo` flips it per session with a loud `[sys]` note (ON/OFF).
+- Tests: 4 resolver units (auto yes/auto headless/write auto Always/write
+  headless) + config wiring + `/yolo` toggle e2e. 730 tests green.

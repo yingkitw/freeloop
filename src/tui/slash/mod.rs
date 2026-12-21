@@ -38,6 +38,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("diff", "replay this session's file changes as expandable diff rows"),
     ("theme", "list or set TUI color theme (mocha, hc)"),
     ("compact", "compact old tool results in API history (no model call); /compact <focus> queues a focused rolling summary"),
+    ("yolo", "toggle auto-approval of shell y/n and write prompts (deny lists + [[policy]] still apply)"),
     ("rewind", "drop the last n user turns into a restorable branch (/rewind [n])"),
     ("branch", "list or swap rewind branches back in (/branch [n])"),
     ("undo", "restore files edited on the last turn from .freeloop/backups"),
@@ -451,6 +452,15 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
                     "focused rolling summary queued — it replaces the digest with your next message",
                 );
             }
+            SlashAction::Handled
+        }
+        "yolo" => {
+            agent.set_auto_approve(!agent.auto_approve);
+            let state = if agent.auto_approve { "ON" } else { "OFF" };
+            agent.push_system(format!(
+                "auto-approve {state} — shell y/n batches answer yes and write batches answer Always. \
+Deny lists and [[policy]] rules still apply."
+            ));
             SlashAction::Handled
         }
         "rewind" => {
@@ -1316,6 +1326,19 @@ mod tests {
             }
         }
         rt.shutdown_background();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn yolo_toggles_auto_approval_with_a_loud_note() {
+        let (dir, mut app, mut agent) = fixture::build("yolo");
+        assert!(!agent.auto_approve, "default off");
+        run_slash("/yolo", &mut agent, &mut app);
+        assert!(agent.auto_approve, "first call turns it on");
+        assert!(last_ui_content(&agent).contains("auto-approve ON"));
+        run_slash("/yolo", &mut agent, &mut app);
+        assert!(!agent.auto_approve, "second call turns it off");
+        assert!(last_ui_content(&agent).contains("auto-approve OFF"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

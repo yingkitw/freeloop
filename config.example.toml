@@ -121,3 +121,9 @@ workdir = "."               # agent file/shell scope
 # still stops everything immediately. Default true.
 # Global file only.
 # auto_continue = false
+
+# ──────────────────────────────────────────────────────────────
+# Auto-approve would-be prompts: shell y/n batches answer yes, write batches
+# answer Always. Deny lists and [[policy]] rules still apply; headless/exec
+# stays fail-closed. TUI: /yolo toggles this per session. Default false.
+# auto_approve = true

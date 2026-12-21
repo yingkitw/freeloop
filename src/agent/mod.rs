@@ -128,6 +128,10 @@ pub struct Agent {
     /// Auto-continue on step-cap exhaustion — re-enter the turn with a
     /// continuation user turn (bounded). Default on.
     pub(crate) auto_continue: bool,
+    /// Auto-approve would-be prompts: shell y/n batches answer yes, write
+    /// batches answer Always. Deny lists and `[[policy]]` rules still win.
+    /// Default off.
+    pub(crate) auto_approve: bool,
 }
 
 /// Pending stage-2 rolling-summary request: the current mechanical digest,
@@ -240,6 +244,7 @@ impl Agent {
             pending_summary: None,
             auto_summary: false,
             auto_continue: true,
+            auto_approve: false,
         };
         agent.refresh_context_estimate();
         agent
@@ -265,6 +270,7 @@ impl Agent {
         agent.thinking = cfg.thinking.clone();
         agent.set_auto_summary(cfg.auto_summary);
         agent.auto_continue = cfg.auto_continue;
+        agent.set_auto_approve(cfg.auto_approve);
         agent.set_format_command(cfg.format_command.clone());
         agent.write_policy = cfg.write_policy.clone();
         if cfg.read_only {
@@ -610,6 +616,12 @@ impl Agent {
     /// Default on.
     pub fn set_auto_continue(&mut self, on: bool) {
         self.auto_continue = on;
+    }
+
+    /// Auto-approve would-be approval prompts (shell y/n batches answer yes,
+    /// write batches answer Always). Deny lists and `[[policy]]` still apply.
+    pub fn set_auto_approve(&mut self, on: bool) {
+        self.auto_approve = on;
     }
 
     pub fn set_fallback_client(&mut self, client: Option<impl ModelClient + 'static>) {

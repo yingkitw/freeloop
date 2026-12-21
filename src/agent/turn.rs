@@ -222,7 +222,7 @@ impl Agent {
                 agent.lock().await.drain_steering(steer);
             }
 
-            let (client, fallback, request, ui_history, workdir, shell_policy, summary_job) = {
+            let (client, fallback, request, ui_history, workdir, shell_policy, summary_job, auto_approve) = {
                 let mut g = agent.lock().await;
                 let request = g.build_chat_request();
                 // Stage-2 rolling summary may have been queued by the
@@ -238,6 +238,7 @@ impl Agent {
                     Arc::clone(&g.workdir),
                     g.shell_policy.clone(),
                     summary_job,
+                    g.auto_approve,
                 )
             };
             let request = if let Some(job) = summary_job {
@@ -299,7 +300,8 @@ impl Agent {
             // `blocking_lock` to draw the banner and read the y/n reply.
             let calls = message.tool_calls.clone().unwrap_or_default();
             let shell_verdict =
-                super::approval::resolve_shell_approvals(&calls, &shell_policy, ui_tx).await?;
+                super::approval::resolve_shell_approvals(&calls, &shell_policy, ui_tx, auto_approve)
+                    .await?;
             // Write/edit gating resolves in strict order — `[[policy]]`
             // rules FIRST (deny beats everything: no prompt, no memory, no
             // always-verdict can rescue a denied write), then the session
@@ -308,7 +310,7 @@ impl Agent {
             // consumer: the TUI (ui_tx) or the ACP permission bridge.
             let (write_policy, writes_always) = {
                 let g = agent.lock().await;
-                (g.write_policy.clone(), g.writes_always_approved)
+                (g.write_policy.clone(), g.writes_always_approved || g.auto_approve)
             };
             let write_gates: Vec<crate::policy::WriteCallGate> = calls
                 .iter()
@@ -330,7 +332,7 @@ impl Agent {
                 None
             } else {
                 let verdict =
-                    super::approval::resolve_write_approvals(&workdir, &interactive, ui_tx.or(ask_tx)).await?;
+                    super::approval::resolve_write_approvals(&workdir, &interactive, ui_tx.or(ask_tx), auto_approve).await?;
                 if verdict == Some(crate::tui::WriteVerdict::Always) {
                     agent.lock().await.writes_always_approved = true;
                 }

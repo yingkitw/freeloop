@@ -28,6 +28,9 @@ pub(crate) struct FileConfig {
     /// continuation turn. Global file only — a repo file must not decide how
     /// resilient the agent loop is. Default true.
     pub auto_continue: Option<bool>,
+    /// Auto-approve approval prompts (shell y/n, write batches). Global file
+    /// only — deny lists and [[policy]] rules still apply. Default false.
+    pub auto_approve: Option<bool>,
     pub shell: Option<FileShell>,
     pub skills: Option<FileSkills>,
     pub tui: Option<FileTui>,

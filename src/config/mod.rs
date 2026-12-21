@@ -142,6 +142,9 @@ pub struct AppConfig {
     /// `auto_continue` — auto-continue a step-capped turn. Global file only
     /// (default true).
     pub auto_continue: bool,
+    /// `auto_approve` — auto-answer would-be approval prompts. Global file
+    /// only (default false).
+    pub auto_approve: bool,
 }
 
 /// Startup `base_url` precedence: `--base-url` flag > file `base_url` >
@@ -206,6 +209,7 @@ impl AppConfig {
             trust_project: false,
             auto_summary: false,
             auto_continue: true,
+            auto_approve: false,
         }
     }
 }
@@ -319,6 +323,11 @@ impl AppConfig {
                 .as_ref()
                 .and_then(|f| f.auto_continue)
                 .unwrap_or(true),
+            // Same global-only rule: a repo file must not relax the gates.
+            auto_approve: file
+                .as_ref()
+                .and_then(|f| f.auto_approve)
+                .unwrap_or(false),
             untrusted_project,
             trust_project: flags.trust,
         })

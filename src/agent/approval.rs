@@ -21,6 +21,7 @@ pub(crate) async fn resolve_shell_approvals(
     calls: &[ToolCall],
     policy: &ShellPolicy,
     ui_tx: Option<&mpsc::UnboundedSender<AgentEvent>>,
+    auto: bool,
 ) -> Result<Option<bool>> {
     let commands: Vec<String> = calls
         .iter()
@@ -29,6 +30,13 @@ pub(crate) async fn resolve_shell_approvals(
         .collect();
     if commands.is_empty() {
         return Ok(None);
+    }
+    // Auto-approve answers would-be prompts with yes — but only when an
+    // interactive consumer exists: headless/exec stays fail-closed (exec has
+    // `--approve-shell` for unattended runs). The deny list and the
+    // allowlist were already consulted inside `needs_interactive_approval`.
+    if auto && ui_tx.is_some() {
+        return Ok(Some(true));
     }
     let Some(tx) = ui_tx else {
         return Ok(None);
@@ -121,7 +129,14 @@ pub(crate) async fn resolve_write_approvals(
     workdir: &std::path::Path,
     calls: &[ToolCall],
     ui_tx: Option<&mpsc::UnboundedSender<AgentEvent>>,
+    auto: bool,
 ) -> Result<Option<WriteVerdict>> {
+    // Auto-approve: answer Always without building the diff banner or
+    // prompting. `[[policy]]` deny rules were resolved before this call and
+    // still win. Headless stays fail-closed.
+    if auto && ui_tx.is_some() {
+        return Ok(Some(WriteVerdict::Always));
+    }
     let mut previews: Vec<crate::tools::WritePreview> = Vec::new();
     for call in calls
         .iter()
@@ -518,10 +533,10 @@ mod tests {
     #[tokio::test]
     async fn write_approvals_empty_without_write_calls_or_channel() {
         let read_only = [write_call("1", "read_file", r#"{"path":"a"}"#)];
-        assert!(resolve_write_approvals(std::path::Path::new("."), &read_only, None).await.unwrap().is_none());
+        assert!(resolve_write_approvals(std::path::Path::new("."), &read_only, None, false).await.unwrap().is_none());
         let writes = [write_call("1", "write_file", r#"{"path":"a"}"#)];
         // Headless: no channel, no gate.
-        assert!(resolve_write_approvals(std::path::Path::new("."), &writes, None).await.unwrap().is_none());
+        assert!(resolve_write_approvals(std::path::Path::new("."), &writes, None, false).await.unwrap().is_none());
     }
 
     #[tokio::test]
@@ -540,7 +555,7 @@ mod tests {
                 _ => panic!("expected WriteApproval"),
             }
         });
-        let verdict = resolve_write_approvals(std::path::Path::new("."), &calls, Some(&tx)).await.unwrap();
+        let verdict = resolve_write_approvals(std::path::Path::new("."), &calls, Some(&tx), false).await.unwrap();
         approve.await.unwrap();
         assert_eq!(verdict, Some(WriteVerdict::Once));
     }
@@ -554,7 +569,7 @@ mod tests {
                 drop(req.reply); // bridge died mid-flight
             }
         });
-        let verdict = resolve_write_approvals(std::path::Path::new("."), &calls, Some(&tx)).await.unwrap();
+        let verdict = resolve_write_approvals(std::path::Path::new("."), &calls, Some(&tx), false).await.unwrap();
         dropper.await.unwrap();
         assert_eq!(verdict, Some(WriteVerdict::Denied));
     }
@@ -563,7 +578,7 @@ mod tests {
     async fn approvals_empty_when_nothing_needs_prompt() {
         let policy = ShellPolicy::new(vec![], true);
         let calls = vec![shell_call("1", "ls"), shell_call("2", "git status")];
-        let verdict = resolve_shell_approvals(&calls, &policy, None).await.unwrap();
+        let verdict = resolve_shell_approvals(&calls, &policy, None, false).await.unwrap();
         assert_eq!(verdict, None);
     }
 
@@ -585,7 +600,7 @@ mod tests {
                 _ => panic!("expected CommandApproval"),
             }
         });
-        let verdict = resolve_shell_approvals(&calls, &policy, Some(&tx))
+        let verdict = resolve_shell_approvals(&calls, &policy, Some(&tx), false)
             .await
             .unwrap();
         assert_eq!(verdict, Some(true));
@@ -813,5 +828,100 @@ mod tests {
         let out =
             spawn_agent_outcome(&agent, std::path::Path::new("."), r#"{"prompt":"x"}"#, &rx).await;
         assert!(out.body.contains("depth limit"), "{}", out.body);
+    }
+}
+
+#[cfg(test)]
+mod auto_approve_tests {
+    use super::*;
+    use crate::tui::WriteVerdict;
+    use tokio::sync::mpsc;
+
+    fn shell_call(id: &str, command: &str) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            call_type: "function".into(),
+            function: crate::chat::FunctionCall {
+                name: "run_command".into(),
+                arguments: format!(r#"{{"command":"{command}"}}"#),
+            },
+        }
+    }
+
+    fn write_call(id: &str, name: &str, args: &str) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            call_type: "function".into(),
+            function: crate::chat::FunctionCall {
+                name: name.into(),
+                arguments: args.into(),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn shell_auto_answers_yes_without_prompting() {
+        let policy = ShellPolicy::new(vec![], true); // every command prompts
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let verdict = resolve_shell_approvals(
+            &[shell_call("c", "rm -rf target")],
+            &policy,
+            Some(&tx),
+            true, // auto
+        )
+        .await
+        .unwrap();
+        assert_eq!(verdict, Some(true), "auto answers yes");
+        assert!(
+            rx.try_recv().is_err(),
+            "no CommandApproval event may reach the UI under auto-approve"
+        );
+    }
+
+    #[tokio::test]
+    async fn shell_auto_does_not_bypass_headless_fail_closed() {
+        let policy = ShellPolicy::new(vec![], true);
+        let verdict = resolve_shell_approvals(
+            &[shell_call("c", "rm -rf target")],
+            &policy,
+            None, // headless
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(verdict, None, "headless has no consumer to auto-answer");
+    }
+
+    #[tokio::test]
+    async fn write_auto_answers_always_without_prompting() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let writes = [write_call("w", "write_file", r#"{"path":"a.txt","content":"x"}"#)];
+        let verdict = resolve_write_approvals(
+            std::path::Path::new("."),
+            &writes,
+            Some(&tx),
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(verdict, Some(WriteVerdict::Always));
+        assert!(
+            rx.try_recv().is_err(),
+            "no WriteApproval event may reach the UI under auto-approve"
+        );
+    }
+
+    #[tokio::test]
+    async fn write_auto_does_not_bypass_headless_fail_closed() {
+        let writes = [write_call("w", "write_file", r#"{"path":"a.txt","content":"x"}"#)];
+        let verdict = resolve_write_approvals(
+            std::path::Path::new("."),
+            &writes,
+            None,
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(verdict, None, "headless stays fail-closed");
     }
 }

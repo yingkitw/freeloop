@@ -968,3 +968,23 @@ write policy, first match, global project overlay, deny before memory).
 - Debugging a UI "sometimes missing" element: build the exact render at
   failing sizes with TestBackend and scan the buffer for the element's
   markers — span-level unit tests miss layout-level starvation entirely.
+## Auto-approval (yolo) (2026-12-20, user report)
+
+- **Approval prompt inventory** (freeloop): shell y/n batches
+  (`[shell].require_approval` or restrictive allowlist), write batches
+  (every write_file/patch_file/multi_edit), and the headless fail-closed
+  path. In-session "Always" memory exists for writes only
+  (`writes_always_approved`, not persisted).
+- **Auto-approve design**: `Agent.auto_approve` (global config default off,
+  TUI /yolo toggle) answers would-be prompts — shell → yes, writes → Always
+  — inside the resolve functions, gated on `ui_tx.is_some()`: headless/exec
+  stays fail-closed (exec has --approve-shell for unattended runs). The deny
+  list and [[policy]] rules win BEFORE any prompt logic — auto-approve never
+  bypasses them.
+- **Gating a prompt short-circuit on the consumer, not the mode**: auto
+  answers only when a UI/bridge exists (`ui_tx.is_some()`); unattended runs
+  have no one to confirm, so fail-closed stands. If you ever want headless
+  auto-approval, that is an explicit exec flag, not this knob.
+- Slash-command reminders land in THREE sync points: the COMMANDS table
+  (tab-complete/help), tests/docs_sync.rs SLASH const, and the SPEC +
+  ARCHITECTURE slash rows — docs_sync enforces all of them.
