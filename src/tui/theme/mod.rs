@@ -153,6 +153,13 @@ pub fn code_block() -> Style {
         .bg(active().code_bg)
 }
 
+/// Bg-only style for painting code-block backgrounds edge-to-edge
+/// (`wrap::pad_full_width`) — spaces carry no fg, so the pad never
+/// overrides the syntax colors sitting to its left.
+pub fn code_pad() -> Style {
+    Style::default().bg(active().code_bg)
+}
+
 pub fn inline_code() -> Style {
     Style::default()
         .fg(active().inline_code_fg)

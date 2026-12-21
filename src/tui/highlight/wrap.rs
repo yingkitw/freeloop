@@ -1,7 +1,7 @@
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use crate::tui::text_width::{display_width, graphemes, line_width};
+use crate::tui::text_width::{display_width, line_width, width_pieces};
 
 pub(crate) fn wrap_plain_lines(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
     if width == 0 {
@@ -73,8 +73,7 @@ fn push_long_token(
     }
     let mut chunk = String::new();
     let mut chunk_w = 0usize;
-    for g in graphemes(token) {
-        let w = display_width(g);
+    for (text, w) in width_pieces(token, width) {
         if w > width {
             // A single grapheme wider than the whole column (e.g. width=1
             // CJK) cannot be drawn without clipping — skip it like ratatui.
@@ -84,7 +83,7 @@ fn push_long_token(
             out.push(Line::styled(std::mem::take(&mut chunk), style));
             chunk_w = 0;
         }
-        chunk.push_str(g);
+        chunk.push_str(text);
         chunk_w += w;
     }
     if !chunk.is_empty() {
@@ -106,13 +105,18 @@ pub(crate) fn wrap_code_lines(lines: Vec<Line<'static>>, width: usize) -> Vec<Li
             out.push(line);
             continue;
         }
+        // Batched pieces: printable-ASCII runs are measured as bytes (cells ==
+        // bytes, no unicode tables, no grapheme splitter), and only real
+        // non-ASCII clusters take the slow path. One `String` per span row
+        // instead of one `push_str` per grapheme — this loop dominated the
+        // transcript frame cost (2026-12-21).
         let mut row: Vec<Span<'static>> = Vec::new();
         let mut col = 0usize;
         for span in line.spans {
             let style = span.style;
             let mut piece = String::new();
-            for g in graphemes(&span.content) {
-                let w = display_width(g);
+            for (text, w) in width_pieces(&span.content, width) {
+                // Wider than a whole row can't be placed — same rule as before.
                 if w > width {
                     continue;
                 }
@@ -123,7 +127,7 @@ pub(crate) fn wrap_code_lines(lines: Vec<Line<'static>>, width: usize) -> Vec<Li
                     out.push(Line::from(std::mem::take(&mut row)));
                     col = 0;
                 }
-                piece.push_str(g);
+                piece.push_str(text);
                 col += w;
             }
             if !piece.is_empty() {
@@ -135,6 +139,31 @@ pub(crate) fn wrap_code_lines(lines: Vec<Line<'static>>, width: usize) -> Vec<Li
         }
     }
     out
+}
+
+/// Extend every line with a bg-only space span so block backgrounds paint
+/// edge-to-edge: ratatui only draws a span's background where that span's
+/// text is, so an unpadded short line leaves the code color stopping at the
+/// last glyph. Runs after wrapping — continuation rows must be padded too.
+/// Lines wider than `width` are left untouched (nothing to fill).
+pub(crate) fn pad_full_width(
+    lines: Vec<Line<'static>>,
+    width: usize,
+    bg: Style,
+) -> Vec<Line<'static>> {
+    if width == 0 {
+        return lines;
+    }
+    lines
+        .into_iter()
+        .map(|mut line| {
+            let w = line_width(&line);
+            if w < width {
+                line.spans.push(Span::styled(" ".repeat(width - w), bg));
+            }
+            line
+        })
+        .collect()
 }
 
 pub(crate) fn wrap_styled_lines(lines: Vec<Line<'static>>, width: usize) -> Vec<Line<'static>> {
@@ -169,8 +198,7 @@ fn wrap_spans_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
             let style = word.style;
             let mut piece = String::new();
             let mut pw = 0usize;
-            for g in graphemes(&word.content) {
-                let w = display_width(g);
+            for (text, w) in width_pieces(&word.content, width) {
                 if w > width {
                     continue;
                 }
@@ -180,7 +208,7 @@ fn wrap_spans_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
                     col = 0;
                     pw = 0;
                 }
-                piece.push_str(g);
+                piece.push_str(text);
                 pw += w;
             }
             if !piece.is_empty() {
@@ -190,7 +218,7 @@ fn wrap_spans_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
             continue;
         }
         if col > 0 {
-            row.push(Span::styled(" ".to_string(), word.style));
+            row.push(Span::styled(" ", word.style));
             col += 1;
         }
         row.push(word);
@@ -225,6 +253,28 @@ mod tests {
 
     fn row_widths(lines: &[Line<'_>]) -> Vec<usize> {
         lines.iter().map(line_width).collect()
+    }
+
+    #[test]
+    fn pad_full_width_fills_short_blank_and_skips_wide() {
+        let bg = Style::default().bg(ratatui::style::Color::Rgb(1, 2, 3));
+        let padded = pad_full_width(
+            vec![
+                Line::from("abc"),
+                Line::from(""),
+                Line::from(vec![Span::raw("0123456789")]),
+            ],
+            10,
+            bg,
+        );
+        assert!(row_widths(&padded).iter().all(|&w| w == 10), "{padded:?}");
+        // Original glyph content survives with its own spans, pad is bg-only.
+        assert_eq!(padded[0].spans[0].content, "abc");
+        assert_eq!(padded[0].spans[1].content, "       ");
+        assert_eq!(padded[0].spans[1].style, bg);
+        assert_eq!(padded[1].spans[0].content, "          ");
+        // Already-full lines get no extra pad span.
+        assert_eq!(padded[2].spans.len(), 1);
     }
 
     #[test]

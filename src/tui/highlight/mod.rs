@@ -31,15 +31,91 @@ pub fn render_message_body(content: &str, width: usize, base: Style) -> Vec<Line
 /// Tool bodies render preformatted — command output is literal text, not
 /// markdown; ANSI escapes are stripped (defense for non-shell tools).
 /// Whitespace is content here (indented code, aligned tables) — verbatim wrap.
+/// Fenced code inside the body is the one exception: see `highlighted_fence`.
 pub fn render_pre_body(content: &str, width: usize, base: Style) -> Vec<Line<'static>> {
     let content = crate::tools::shell::strip_ansi(content);
-    let lines: Vec<Line<'static>> = content
-        .trim_end()
-        .split('\n')
-        .map(|l| Line::styled(l.to_string(), base))
-        .collect();
-    let lines = wrap::wrap_code_lines(lines, width);
+    let src: Vec<&str> = content.trim_end().split('\n').collect();
+    let mut out: Vec<Line<'static>> = Vec::new();
+    let mut i = 0;
+    while i < src.len() {
+        if let Some((next, block)) = highlighted_fence(&src, i, false, width) {
+            out.extend(block);
+            i = next;
+            continue;
+        }
+        out.push(Line::styled(src[i].to_string(), base));
+        i += 1;
+    }
+    let lines = wrap::wrap_code_lines(out, width);
     strip_trailing_blank_lines(lines)
+}
+
+/// A fenced-code **opener** in literal tool output: `(fence char, fence run
+/// length, info string)`. Loose CommonMark: ≥3 backticks or tildes, then an
+/// optional info string that must not itself contain the fence char (so a
+/// prose line like ```` ```a``` ```` can't open a block).
+fn fence_open(line: &str) -> Option<(char, usize, String)> {
+    let t = line.trim_start();
+    let ch = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let len = t.chars().take_while(|c| *c == ch).count();
+    if len < 3 {
+        return None;
+    }
+    let info = t[len..].trim();
+    if info.contains(ch) {
+        return None;
+    }
+    Some((ch, len, info.to_string()))
+}
+
+/// Closing fence: same char, run at least as long, nothing else on the line.
+fn fence_close(line: &str, ch: char, len: usize) -> bool {
+    let t = line.trim();
+    let run = t.chars().take_while(|c| *c == ch).count();
+    run >= len && t[run..].trim().is_empty()
+}
+
+/// Highlight the fenced code block opening at `lines[i]`, returning
+/// `(index after the block, rendered lines)`.
+///
+/// Tool output is data, not markdown — so this is deliberately conservative and
+/// never guesses:
+/// - an **unterminated** fence is emitted literally (a stray ``` in a log or a
+///   diff must not restyle, or visually swallow, everything after it);
+/// - with `stop_at_section_marker`, a fence interrupted by a `--- stderr ---`
+///   boundary is literal too — a block has to live inside one stream;
+/// - the delimiter lines stay visible (muted) so copied output is unchanged.
+fn highlighted_fence(
+    lines: &[&str],
+    i: usize,
+    stop_at_section_marker: bool,
+    width: usize,
+) -> Option<(usize, Vec<Line<'static>>)> {
+    let (ch, len, info) = fence_open(lines[i])?;
+    let mut end = None;
+    for (j, line) in lines.iter().enumerate().skip(i + 1) {
+        if stop_at_section_marker && (*line == "--- stdout ---" || *line == "--- stderr ---") {
+            return None;
+        }
+        if fence_close(line, ch, len) {
+            end = Some(j);
+            break;
+        }
+    }
+    let end = end?;
+    let label = theme::body_muted().add_modifier(Modifier::ITALIC);
+    let body = lines[i + 1..end].join("\n");
+    let mut out = vec![span_line(lines[i], label)];
+    // Wrap and pad here so only the highlighted code body paints the full
+    // width; the delimiter label lines above stay unpadded. The caller's
+    // final `wrap_code_lines` pass is a no-op on already-wrapped code rows.
+    out.extend(wrap::pad_full_width(
+        wrap::wrap_code_lines(syntect::highlight_code(&body, &info), width),
+        width,
+        theme::code_pad(),
+    ));
+    out.push(span_line(lines[end], label));
+    Some((end + 1, out))
 }
 
 /// `run_command` result shape detector: `exit=N` on the first line plus a
@@ -62,7 +138,10 @@ pub fn render_shell_streams(content: &str, width: usize) -> Vec<Line<'static>> {
     let mut out: Vec<Line<'static>> = Vec::new();
     let mut exit_done = false;
     let mut in_stderr = false;
-    for line in content.trim_end().split('\n') {
+    let src: Vec<&str> = content.trim_end().split('\n').collect();
+    let mut i = 0;
+    while i < src.len() {
+        let line = src[i];
         if !exit_done && line.starts_with("exit=") {
             exit_done = true;
             let code = line[5..].parse::<i32>().unwrap_or(-1);
@@ -86,10 +165,18 @@ pub fn render_shell_streams(content: &str, width: usize) -> Vec<Line<'static>> {
         } else if line.starts_with('[') && line.ends_with(']') && line.contains("truncated") {
             out.push(span_line(line, theme::body_muted()));
         } else if in_stderr {
+            // stderr is diagnostics, not prose — a fence there stays literal.
             out.push(span_line(line, theme::error()));
+        } else if let Some((next, block)) = highlighted_fence(&src, i, true, width) {
+            // `cat notes.md`-style output: fenced code inside stdout gets the
+            // same syntax colors as a fenced block in a model message.
+            out.extend(block);
+            i = next;
+            continue;
         } else {
             out.push(span_line(line, theme::body()));
         }
+        i += 1;
     }
     let lines = wrap::wrap_code_lines(out, width);
     strip_trailing_blank_lines(lines)
@@ -107,7 +194,11 @@ fn span_line(text: &str, style: Style) -> Line<'static> {
 /// control into the transcript.
 pub fn render_file_result_body(content: &str, lang: &str, width: usize) -> Vec<Line<'static>> {
     let content = crate::tools::shell::strip_ansi(content);
-    wrap::wrap_code_lines(syntect::highlight_code(&content, lang), width)
+    wrap::pad_full_width(
+        wrap::wrap_code_lines(syntect::highlight_code(&content, lang), width),
+        width,
+        theme::code_pad(),
+    )
 }
 
 /// Load the syntax engine on a background thread at TUI startup — the
@@ -134,7 +225,39 @@ fn strip_trailing_blank_lines(mut lines: Vec<Line<'static>>) -> Vec<Line<'static
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::text_width::line_width;
     use ratatui::style::Modifier;
+
+    #[test]
+    fn code_block_background_is_full_width() {
+        // Every code line (including blank rows inside the block and wrap
+        // continuation rows) must extend to the full render width so the
+        // code_bg band paints edge-to-edge instead of stopping at the last
+        // glyph. Only the fence header above the block is exempt.
+        let src = "```rust\nfn main() {}\n\nlet long_line = {x};\n```";
+        let width = 40usize;
+        let lines = render_message_body(src, width, Style::default());
+        assert_eq!(lines.first().map(line_width), Some(10));
+        for line in &lines[1..] {
+            assert_eq!(line_width(line), width, "unpadded code row: {line:?}");
+            assert!(
+                line.spans
+                    .last()
+                    .is_some_and(|s| s.style.bg == Some(theme::active().code_bg)),
+                "pad span lost code bg: {line:?}"
+            );
+        }
+        // File-result bodies share the same full-width band.
+        let file = render_file_result_body("use std::io;\n\nfn a() {}", "rust", width);
+        for line in &file {
+            assert_eq!(line_width(line), width, "unpadded file row: {line:?}");
+        }
+        // Fenced code inside tool output too — delimiters stay unpadded.
+        let pre = render_pre_body("```toml\nkey = 1\n```", width, Style::default());
+        assert_eq!(line_width(&pre[0]), 7, "fence delimiter must not pad");
+        assert_eq!(line_width(&pre[1]), width);
+        assert_eq!(line_width(&pre[2]), 3, "closing fence must not pad");
+    }
     #[test]
     fn mermaid_fence_renders_diagram_header() {
         let src = "```mermaid\nflowchart LR\n  A[One] --> B[Two]\n```";
@@ -257,6 +380,91 @@ mod tests {
                 .is_none_or(|l| l.spans.iter().any(|s| !s.content.trim().is_empty())),
             "should not end with an empty rendered line"
         );
+    }
+
+    #[test]
+    fn pre_body_highlights_fenced_code_block() {
+        // Tool output is literal, so a fenced block used to render as flat
+        // body text — even though the same text in a model message was
+        // highlighted. Fences are now honored *inside* tool bodies too.
+        let body = "compiling...\n```rust\nfn main() { let x = 1; }\n```\ndone";
+        let lines = render_pre_body(body, 80, Style::default());
+        #[cfg(feature = "syntect")]
+        {
+            let colored = lines
+                .iter()
+                .any(|l| l.spans.iter().any(|s| s.content.contains("fn") && s.style.fg.is_some()));
+            assert!(colored, "fenced block in a tool body lost its highlighting");
+        }
+        // Non-code lines and the delimiters stay: copy fidelity, and the
+        // surrounding output must not be swallowed by the block.
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect();
+        assert!(flat.contains("compiling..."), "{flat}");
+        assert!(flat.contains("done"), "{flat}");
+        assert!(flat.contains("```rust"), "fence delimiter dropped: {flat}");
+        assert!(flat.contains("let x = 1;"), "{flat}");
+    }
+
+    #[test]
+    fn unterminated_fence_in_tool_output_stays_literal() {
+        // A stray ``` in a log or diff must never restyle everything after it.
+        let body = "```rust\nfn main() { let x = 1; }";
+        let lines = render_pre_body(body, 80, Style::default());
+        let styled = lines
+            .iter()
+            .flat_map(|l| l.spans.iter())
+            .any(|s| s.content.contains("fn main") && s.style != Style::default());
+        assert!(!styled, "unterminated fence must not be treated as code");
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect();
+        assert!(flat.contains("fn main() { let x = 1; }"), "{flat}");
+    }
+
+    #[test]
+    fn tilde_fence_and_info_string_are_honored() {
+        let body = "~~~python\nx = 1\n~~~";
+        let lines = render_pre_body(body, 80, Style::default());
+        #[cfg(feature = "syntect")]
+        {
+            // syntect splits tokens (`x`, ` `, `=`, ` `, `1`), so match on the
+            // joined line, not a single span.
+            let line = lines
+                .iter()
+                .find(|l| {
+                    let flat: String =
+                        l.spans.iter().map(|s| s.content.as_ref()).collect();
+                    flat.contains("x = 1")
+                })
+                .expect("fence body line");
+            assert!(
+                line.spans.iter().any(|s| s.style.fg.is_some()),
+                "tilde fence not highlighted: {:?}",
+                line.spans
+            );
+        }
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect();
+        assert!(flat.contains("x = 1"), "{flat}");
+    }
+
+    #[test]
+    fn prose_with_backticks_does_not_open_a_fence() {
+        // `info` containing the fence char is CommonMark's "not an opener"
+        // rule — inline-code prose must stay literal.
+        let body = "run ```a``` then stop";
+        let lines = render_pre_body(body, 80, Style::default());
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect();
+        assert!(flat.contains("run ```a``` then stop"), "{flat}");
     }
 
     #[test]
@@ -403,6 +611,67 @@ mod stream_tests {
             }
         }
         assert!(saw_stdout_body && saw_stderr_body);
+    }
+
+    #[test]
+    fn shell_stdout_fence_is_highlighted() {
+        // The reported gap: a fenced code block arriving through run_command
+        // stdout (e.g. `cat notes.md`) stayed flat text while the same block
+        // in a model message was highlighted.
+        let body = "exit=0\n--- stdout ---\ncontext:\n```rust\nfn main() {}\n```\n";
+        let lines = render_shell_streams(body, 80);
+        #[cfg(feature = "syntect")]
+        {
+            let colored = lines
+                .iter()
+                .any(|l| l.spans.iter().any(|s| s.content.contains("fn") && s.style.fg.is_some()));
+            assert!(colored, "stdout fenced block not highlighted");
+        }
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect();
+        assert!(flat.contains("context:"), "{flat}");
+        assert!(flat.contains("fn main() {}"), "{flat}");
+    }
+
+    #[test]
+    fn shell_stderr_fence_stays_flat_red() {
+        // stderr is diagnostics; a fence there is literal text, never code.
+        let body = "exit=1\n--- stdout ---\nok\n--- stderr ---\n```\nboom\n```";
+        let lines = render_shell_streams(body, 80);
+        let fence_lines: Vec<_> = lines
+            .iter()
+            .filter(|l| l.spans[0].content.contains("boom") || l.spans[0].content == "```")
+            .collect();
+        assert!(!fence_lines.is_empty(), "stderr fence lines must render");
+        for l in fence_lines {
+            assert_eq!(
+                l.spans[0].style.fg,
+                Some(theme::active().error),
+                "stderr fence must keep the flat error style: {:?}",
+                l.spans[0].content
+            );
+        }
+    }
+
+    #[test]
+    fn fence_spanning_a_stream_boundary_is_literal() {
+        // A block has to live inside one stream — otherwise highlighting could
+        // recolor the section marker that delimits stdout from stderr.
+        let body = "exit=0\n--- stdout ---\n```rust\nfn main() {}\n--- stderr ---\nwarn\n```";
+        let lines = render_shell_streams(body, 80);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.spans[0].content == "--- stderr ---"),
+            "section marker must survive"
+        );
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect();
+        assert!(flat.contains("warn"), "{flat}");
     }
 
     #[test]
