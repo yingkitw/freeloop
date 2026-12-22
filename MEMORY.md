@@ -231,6 +231,16 @@ _(Empty — add dated entries when you confirm behavior against live or fixture 
 - If the stream request fails (provider without SSE), the agent falls back to a non-streaming `chat()` call.
 - Tool calls are reassembled from streamed `delta.tool_calls` chunks before the tool loop runs.
 
+### Streaming frame cost budget (2026-12-21, user request: "continue to optimize streaming speed")
+
+The busy streaming frame had **three** O(history) costs stacked; all are now O(#messages) or O(visible), and every step is measured by the `#[ignore]` bench `tui::ui::transcript::stream_frame_bench::frame_costs` (`cargo test --release --lib stream_frame -- --ignored --nocapture`):
+
+1. **Whole-history re-render → per-message scratch (35 ms → ~90 µs frame)**. The flat transcript cache keyed on one outer fingerprint re-rendered ALL messages whenever the streamed content changed (the key misses every frame by construction — so the cache never helped during the exact phase it was built for). Fix: `TranscriptCache.per_msg: Vec<MsgRender>` (`fp` + rendered `lines` per message); on a key miss, `assemble_transcript` re-renders only messages whose per-message `msg_fingerprint` changed — during streaming that is exactly the one growing assistant message. `msg_fingerprint` covers position idx, width, theme, `expanded_tools.contains(idx)`, role, `hash_content`, pending/elapsed, and every tool/diff field — a theme or expand change still invalidates exactly the affected messages.
+2. **Whole-history flat clone → `starts` offset table (166 µs @ 422 lines → 15 µs @ 30 rows)**. Even with per-message hits, rebuilding the flat `Vec<Line>` cloned every cached line per frame. Fix: no flat vec at all — `starts[i]` is the flat row of message `i`'s first line, `starts[len]` is `total`, and the separator gap (`starts[i+1]-starts[i]-lines_i`: 1 for non-tool, 0 for tool blocks) encodes the blank lines; `copy_visible` walks messages and clones only rows inside the scroll window. Pin: `visible_window_copy_matches_full_render_rows` checks EVERY `(start,end)` window against the flat render.
+3. **Per-frame deep history clone → scoped borrow**. `agent.ui_messages()` deep-cloned the whole `Vec<UiMessage>` under the history lock every frame — O(total content) AND the longest lock hold in the loop. Fix: `Agent::with_ui_messages(f)` runs the fingerprint+assemble pass on a `&[UiMessage]` borrowed under the `std::sync::Mutex` (~90 µs hold — shorter than the old clone), and the scroll/window phase after it needs no messages. The lock must never be re-entered inside the closure (render fns are pure over `(messages, app)` — verified). **Guard the contract**: std `Mutex` is not reentrant, so any future agent-locking call inside the closure deadlocks.
+
+Frame composition now: outer fingerprint ~18 µs (O(#messages) — `hash_content` samples len+head+tail, not bytes) + warm assemble ~13 µs + one miss render ~45 µs (the streamed message; grows with ITS length only) + visible copy ~15 µs ≈ **~90 µs vs 35–40 ms**. The 16ms poll / drain-then-paint batching (event-loop batching entry) is unchanged on top.
+
 ## Tool transcript UX (2026-11-14)
 
 - One `UiMessage::tool_result` per tool round-trip (`tool_call` metadata); legacy `→ name(...)` rows still render.

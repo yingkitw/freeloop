@@ -446,6 +446,16 @@ impl Agent {
         self.ui_history.lock().unwrap().clone()
     }
 
+    /// Runs `f` with the UI history borrowed under the history lock. The TUI
+    /// draw path uses this instead of `ui_messages()` — a deep clone of the
+    /// whole history on every streaming frame was O(total content) and the
+    /// longest lock hold of all (the clone itself). Here the lock is held for
+    /// the fingerprint/assemble pass (~100 µs) and never across user code
+    /// that locks again or awaits.
+    pub fn with_ui_messages<R>(&self, f: impl FnOnce(&[UiMessage]) -> R) -> R {
+        f(self.ui_history.lock().unwrap().as_slice())
+    }
+
     pub fn streaming_assistant_chars(&self) -> usize {
         use crate::chat::UiRole;
         self.ui_history

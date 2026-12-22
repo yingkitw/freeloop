@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -8,7 +6,7 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::agent::Agent;
 use crate::chat::{UiMessage, UiRole};
-use crate::tui::app::App;
+use crate::tui::app::{App, MsgRender, TranscriptCache};
 use crate::tui::highlight::{
     collapse_diff_preview, is_shell_stream_body, render_file_result_body, render_message_body,
     render_pre_body, render_shell_streams, render_system_body, render_unified_diff,
@@ -22,24 +20,46 @@ pub fn draw_transcript(frame: &mut Frame, area: Rect, agent: &Agent, app: &mut A
     app.transcript_viewport = area.height.saturating_sub(2).max(1);
     let viewport = usize::from(app.transcript_viewport);
 
-    let messages = agent.ui_messages();
     // Rebuild only when rendered inputs change — markdown/syntect parsing of
-    // the whole history on every 16ms busy frame is the expensive part.
-    let key = transcript_fingerprint(messages.as_slice(), width, &app.expanded_tools);
-    // Rebuild only when a rendered input changed. On a hit the rendered form
-    // stays in the cache and only the VISIBLE window is copied out — cloning
-    // the whole transcript every frame (2400 lines ≈ 220 µs) to hand ratatui
-    // ~20 rows was pure waste (2026-12-21).
-    if !matches!(&app.transcript_cache, Some((k, _, _)) if *k == key) {
-        let (lines, spans) = transcript_lines(messages.as_slice(), width, app);
-        app.transcript_cache = Some((key, lines, spans));
-    }
-    let total = app.transcript_cache.as_ref().map_or(0, |(_, l, _)| l.len());
-    let tool_spans = app
-        .transcript_cache
-        .as_ref()
-        .map(|(_, _, s)| s.clone())
-        .unwrap_or_default();
+    // the whole history on every 16ms busy frame is the expensive part. The
+    // history is borrowed under the history lock for this pass only (a deep
+    // clone per frame was the last O(history) cost in the streaming loop);
+    // the window copy after scroll math needs no messages.
+    let (total, tool_spans, cached) = agent.with_ui_messages(|messages: &[UiMessage]| {
+        if messages.is_empty() {
+            // Fresh session: one orientation line, nothing to cache.
+            return (1, Vec::new(), false);
+        }
+        let key = transcript_fingerprint(messages, width, app);
+        // On an outer-key hit the rendered form stays cached and only the
+        // VISIBLE window is copied out. On a miss the per-message scratch
+        // re-renders only messages whose fingerprint changed — during
+        // streaming that is exactly the one growing assistant message
+        // (35 ms whole-history rebuild -> ~90 µs frame, measured
+        // 2026-12-21), and every per-frame step is O(#messages) or
+        // O(visible), never O(history).
+        let rebuild = !matches!(&app.transcript_cache, Some(c) if c.key == key);
+        if rebuild {
+            let mut scratch = app
+                .transcript_cache
+                .take()
+                .map_or(Vec::new(), |c| c.per_msg);
+            let (starts, spans) = assemble_transcript(messages, width, app, &mut scratch);
+            let total = starts.last().copied().unwrap_or(0);
+            app.transcript_cache = Some(TranscriptCache {
+                key,
+                per_msg: scratch,
+                starts,
+                total,
+                tool_spans: spans,
+            });
+        }
+        let cache = app
+            .transcript_cache
+            .as_ref()
+            .expect("rebuild populated the cache");
+        (cache.total, cache.tool_spans.clone(), true)
+    });
     app.focus_tool_msg_idx = pick_visible_tool(
         &tool_spans,
         total,
@@ -56,11 +76,12 @@ pub fn draw_transcript(frame: &mut Frame, area: Rect, agent: &Agent, app: &mut A
     let scroll = usize::from(app.scroll);
     let start = total.saturating_sub(viewport + scroll);
     let end = (start + viewport).min(total);
-    let visible = app
-        .transcript_cache
-        .as_ref()
-        .map(|(_, l, _)| l[start..end].to_vec())
-        .unwrap_or_default();
+    let visible = if cached {
+        let cache = app.transcript_cache.as_ref().expect("cached transcript");
+        copy_visible(cache, start, end)
+    } else {
+        orientation_lines(width)
+    };
 
     app.transcript_rect = area;
     app.transcript_visible_start = start;
@@ -81,14 +102,9 @@ pub fn draw_transcript(frame: &mut Frame, area: Rect, agent: &Agent, app: &mut A
     frame.render_widget(paragraph, area);
 }
 
-/// `(first_line, last_line_exclusive, message_index)` for each tool block.
-/// Fingerprint of every input `transcript_lines` reads — width, the expanded
-/// set, and each message's rendered fields. A collision only costs a stale
-/// frame, but full content bytes are hashed so an in-place same-length edit
-/// can't slip through.
-/// Content fingerprint for the transcript cache: length + a head/tail window
-/// instead of every byte.
+/// Content fingerprint helpers.
 ///
+/// `hash_content`: length + a head/tail window instead of every byte.
 /// Hashing whole message bodies cost ~7 ms on *every* frame of a 300-message
 /// session (measured 2026-12-21) — the cache-hit path was 42% of a 60 fps
 /// frame budget spent proving nothing had changed. Transcript content only
@@ -112,13 +128,17 @@ fn hash_content(content: &str, h: &mut impl std::hash::Hasher) {
     bytes[bytes.len() - WINDOW..].hash(h);
 }
 
-fn transcript_fingerprint(messages: &[UiMessage], width: usize, expanded: &HashSet<usize>) -> u64 {
+fn transcript_fingerprint(messages: &[UiMessage], width: usize, app: &App) -> u64 {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
     let mut h = DefaultHasher::new();
     width.hash(&mut h);
+    // Theme changes restyle every message — the per-message fingerprints
+    // below carry it too, this keeps the outer key honest.
+    app.theme.as_str().hash(&mut h);
     // Order-independent: HashSet iteration order isn't a rendered input.
-    let exp: u64 = expanded
+    let exp: u64 = app
+        .expanded_tools
         .iter()
         .fold(0u64, |acc, i| acc ^ (*i as u64).wrapping_mul(0x9e37_79b9));
     exp.hash(&mut h);
@@ -142,61 +162,168 @@ fn transcript_fingerprint(messages: &[UiMessage], width: usize, expanded: &HashS
     h.finish()
 }
 
-fn transcript_lines(
+/// Fingerprint of everything one message's render reads: position, expansion,
+/// theme, role, body text, and every tool/diff field. A mismatch re-renders
+/// that message alone; a hit reuses the cached lines verbatim.
+fn msg_fingerprint(m: &UiMessage, idx: usize, width: usize, app: &App) -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    idx.hash(&mut h);
+    width.hash(&mut h);
+    app.theme.as_str().hash(&mut h);
+    app.expanded_tools.contains(&idx).hash(&mut h);
+    std::mem::discriminant(&m.role).hash(&mut h);
+    hash_content(&m.content, &mut h);
+    m.pending.hash(&mut h);
+    m.elapsed_ms.hash(&mut h);
+    if let Some(tc) = &m.tool_call {
+        tc.name.hash(&mut h);
+        tc.arguments.hash(&mut h);
+    }
+    if let Some(fd) = &m.file_diff {
+        fd.path.hash(&mut h);
+        hash_content(&fd.unified, &mut h);
+        fd.lines_added.hash(&mut h);
+        fd.lines_removed.hash(&mut h);
+        fd.is_new_file.hash(&mut h);
+    }
+    h.finish()
+}
+
+/// Flat layout of the transcript without materializing it: `starts[i]` is the
+/// flat row of message `i`'s first line (`starts[len]` is `total`), and
+/// `tool_spans` carries the flat ranges of every tool block. Cached lines are
+/// reused per message; only fingerprints that changed re-render.
+fn assemble_transcript(
     messages: &[UiMessage],
     width: usize,
     app: &App,
-) -> (Vec<Line<'static>>, Vec<(usize, usize, usize)>) {
-    let mut lines = Vec::new();
+    scratch: &mut Vec<MsgRender>,
+) -> (Vec<usize>, Vec<(usize, usize, usize)>) {
+    let mut starts = Vec::with_capacity(messages.len() + 1);
     let mut tool_spans = Vec::new();
-    // Empty state: a brand-new session gets one line of orientation — the
-    // primary action, where help lives, and the interrupt affordance.
-    if messages.is_empty() {
-        let orientation = if width < 40 {
-            "type a task · Enter send · /help"
-        } else {
-            "type a task and press Enter — /help lists commands · Esc interrupts a busy run"
-        };
-        lines.extend(crate::tui::highlight::wrap::wrap_plain_lines(
-            orientation,
-            width,
-            theme::body_muted(),
-        ));
-        return (lines, tool_spans);
+    starts.push(0);
+    // Structural changes (undo, clear, restore) shift or shrink positions —
+    // a length mismatch invalidates every slot, same as a fingerprint miss.
+    if scratch.len() != messages.len() {
+        scratch.clear();
     }
     for (idx, m) in messages.iter().enumerate() {
-        if m.is_tool_block() {
-            let tc = m.tool_call.as_ref().expect("tool_call when is_tool_block");
-            let start = lines.len();
-            render_tool_block(&mut lines, idx, m, tc, width, app);
-            tool_spans.push((start, lines.len(), idx));
-            continue;
-        }
-        if m.role == UiRole::Tool && m.content.starts_with("→") {
-            lines.push(Line::from(Span::styled(
-                m.content.clone(),
-                Style::default().fg(theme::active().tool),
-            )));
-            lines.push(Line::from(""));
-            continue;
-        }
-        if m.role == UiRole::System {
-            lines.extend(render_system_body(&m.content, width));
-            lines.push(Line::from(""));
-            continue;
-        }
-        let (label, label_style) = theme::role_tag(m.role);
-        let body_style = match m.role {
-            UiRole::Tool => theme::body_muted(),
-            UiRole::Thinking => theme::body_muted().add_modifier(Modifier::ITALIC),
-            UiRole::Error => theme::error(),
-            _ => theme::body(),
+        let fp = msg_fingerprint(m, idx, width, app);
+        let hit = scratch
+            .get(idx)
+            .is_some_and(|c| c.fp == fp && !c.lines.is_empty());
+        let rendered_len = if hit {
+            scratch[idx].lines.len()
+        } else {
+            let mut rendered = Vec::new();
+            render_msg_lines(m, idx, width, app, &mut rendered);
+            if idx < scratch.len() {
+                scratch[idx] = MsgRender { fp, lines: rendered };
+            } else {
+                scratch.push(MsgRender { fp, lines: rendered });
+            }
+            scratch[idx].lines.len()
         };
-        lines.push(Line::from(vec![Span::styled(format!("[{label}]"), label_style)]));
-        lines.extend(render_message_body(&m.content, width, body_style));
-        lines.push(Line::from(""));
+        // Tool blocks carry their own trailing spacing; everything else gets
+        // one blank separator line (uncached — layout stays identical).
+        let next = starts.last().unwrap() + rendered_len + usize::from(!m.is_tool_block());
+        if m.is_tool_block() {
+            tool_spans.push((next - rendered_len, next, idx));
+        }
+        starts.push(next);
     }
-    (lines, tool_spans)
+    (starts, tool_spans)
+}
+
+/// The visible window copied out of the per-message cache — O(visible),
+/// not O(history): only rows inside `[start, end)` clone a `Line`, and only
+/// messages overlapping the window are visited (the rest costs one usize
+/// compare).
+fn copy_visible(c: &TranscriptCache, start: usize, end: usize) -> Vec<Line<'static>> {
+    let mut out = Vec::with_capacity(end - start);
+    for (i, &s) in c.starts.iter().enumerate().take(c.per_msg.len()) {
+        let next = c.starts[i + 1];
+        if next <= start {
+            continue;
+        }
+        if s >= end {
+            break;
+        }
+        let body_end = s + c.per_msg[i].lines.len();
+        let a = start.max(s);
+        let b = end.min(next);
+        for row in a..b {
+            out.push(if row < body_end {
+                c.per_msg[i].lines[row - s].clone()
+            } else {
+                Line::from("") // trailing separator
+            });
+        }
+    }
+    out
+}
+
+/// Empty-state orientation line — the primary action, where help lives, and
+/// the interrupt affordance.
+fn orientation_lines(width: usize) -> Vec<Line<'static>> {
+    let orientation = if width < 40 {
+        "type a task · Enter send · /help"
+    } else {
+        "type a task and press Enter — /help lists commands · Esc interrupts a busy run"
+    };
+    crate::tui::highlight::wrap::wrap_plain_lines(orientation, width, theme::body_muted())
+}
+
+/// Whole-history flat render — the test/bench oracle for the cached path.
+/// Same assembly + same `copy_visible` production uses, window = everything.
+#[cfg(test)]
+fn render_flat(messages: &[UiMessage], width: usize, app: &App) -> Vec<Line<'static>> {
+    if messages.is_empty() {
+        return orientation_lines(width);
+    }
+    let mut scratch = Vec::new();
+    let (starts, spans) = assemble_transcript(messages, width, app, &mut scratch);
+    let total = starts.last().copied().unwrap_or(0);
+    let cache = TranscriptCache {
+        key: 0,
+        per_msg: scratch,
+        starts,
+        total,
+        tool_spans: spans,
+    };
+    copy_visible(&cache, 0, total)
+}
+
+/// One message's rendered lines (the trailing blank separator is pushed by
+/// the caller and is not cached).
+fn render_msg_lines(m: &UiMessage, idx: usize, width: usize, app: &App, out: &mut Vec<Line<'static>>) {
+    if m.is_tool_block() {
+        let tc = m.tool_call.as_ref().expect("tool_call when is_tool_block");
+        render_tool_block(out, idx, m, tc, width, app);
+        return;
+    }
+    if m.role == UiRole::Tool && m.content.starts_with("→") {
+        out.push(Line::from(Span::styled(
+            m.content.clone(),
+            Style::default().fg(theme::active().tool),
+        )));
+        return;
+    }
+    if m.role == UiRole::System {
+        out.extend(render_system_body(&m.content, width));
+        return;
+    }
+    let (label, label_style) = theme::role_tag(m.role);
+    let body_style = match m.role {
+        UiRole::Tool => theme::body_muted(),
+        UiRole::Thinking => theme::body_muted().add_modifier(Modifier::ITALIC),
+        UiRole::Error => theme::error(),
+        _ => theme::body(),
+    };
+    out.push(Line::from(vec![Span::styled(format!("[{label}]"), label_style)]));
+    out.extend(render_message_body(&m.content, width, body_style));
 }
 
 fn pick_visible_tool(
@@ -541,7 +668,7 @@ mod tests {
             is_new_file: false,
         });
         let app = App::new(crate::config::AppConfig::test());
-        let lines = transcript_lines(&[m], 80, &app).0;
+        let lines = render_flat(&[m], 80, &app);
         let flat: String = lines
             .iter()
             .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
@@ -570,7 +697,7 @@ mod tests {
     fn empty_result_renders_no_dangling_label() {
         let m = UiMessage::tool_result("run_command", r#"{"command":"true"}"#, "", None);
         let app = App::new(crate::config::AppConfig::test());
-        let lines = transcript_lines(&[m], 80, &app).0;
+        let lines = render_flat(&[m], 80, &app);
         let flat: String = lines
             .iter()
             .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
@@ -595,7 +722,7 @@ mod tests {
     #[test]
     fn empty_transcript_shows_first_run_orientation() {
         let app = App::new(crate::config::AppConfig::test());
-        let (lines, _) = transcript_lines(&[], 120, &app);
+        let lines = render_flat(&[], 120, &app);
         assert_eq!(lines.len(), 1, "one muted orientation line");
         assert!(lines[0]
             .spans[0]
@@ -631,41 +758,80 @@ mod tests {
     }
 
     #[test]
+    fn visible_window_copy_matches_full_render_rows() {
+        // The starts/separator encoding is the riskiest part of the
+        // O(visible) window copy — pin every window boundary against the
+        // whole-history flat render (same assembly, same copy fn).
+        let app = App::new(crate::config::AppConfig::test());
+        let msgs = vec![
+            UiMessage::with_role(UiRole::User, "run the checks"),
+            UiMessage::tool_result("run_command", r#"{"command":"cargo test"}"#, "ok", None),
+            UiMessage::with_role(UiRole::Assistant, "All green.\n\nDone."),
+            UiMessage::with_role(UiRole::System, "note"),
+            UiMessage::with_role(UiRole::Error, "boom"),
+        ];
+        let flat = render_flat(&msgs, 80, &app);
+        let mut scratch = Vec::new();
+        let (starts, spans) = assemble_transcript(&msgs, 80, &app, &mut scratch);
+        let total = starts.last().copied().unwrap_or(0);
+        assert_eq!(flat.len(), total, "starts encoding must match flat layout");
+        assert_eq!(spans.len(), 1, "one tool block");
+        let cache = TranscriptCache {
+            key: 0,
+            per_msg: scratch,
+            starts,
+            total,
+            tool_spans: spans,
+        };
+        for start in 0..total {
+            for end in start + 1..=total {
+                let win = copy_visible(&cache, start, end);
+                assert_eq!(win, flat[start..end], "window {start}..{end}");
+            }
+        }
+    }
+
+    #[test]
     fn fingerprint_stable_for_identical_inputs() {
-        let no_exp = HashSet::new();
+        let app = App::new(crate::config::AppConfig::test());
         let msgs = vec![UiMessage::with_role(UiRole::User, "hello")];
         assert_eq!(
-            transcript_fingerprint(&msgs, 80, &no_exp),
-            transcript_fingerprint(&msgs, 80, &no_exp)
+            transcript_fingerprint(&msgs, 80, &app),
+            transcript_fingerprint(&msgs, 80, &app)
         );
         // A rebuilt Vec with identical content must hit the cache.
         let msgs2 = vec![UiMessage::with_role(UiRole::User, "hello")];
         assert_eq!(
-            transcript_fingerprint(&msgs, 80, &no_exp),
-            transcript_fingerprint(&msgs2, 80, &no_exp)
+            transcript_fingerprint(&msgs, 80, &app),
+            transcript_fingerprint(&msgs2, 80, &app)
         );
     }
 
     #[test]
     fn fingerprint_invalidates_on_each_rendered_input() {
         let msgs = || vec![UiMessage::with_role(UiRole::User, "hello")];
-        let no_exp = || HashSet::new();
-        let base = transcript_fingerprint(&msgs(), 80, &no_exp());
-        assert_ne!(base, transcript_fingerprint(&msgs(), 81, &no_exp()), "width");
+        let app = App::new(crate::config::AppConfig::test());
+        let base = transcript_fingerprint(&msgs(), 80, &app);
+        assert_ne!(base, transcript_fingerprint(&msgs(), 81, &app), "width");
         let mut grown = msgs();
         grown.push(UiMessage::with_role(UiRole::Assistant, "reply"));
-        assert_ne!(base, transcript_fingerprint(&grown, 80, &no_exp()), "append");
+        assert_ne!(base, transcript_fingerprint(&grown, 80, &app), "append");
         let mut edited = msgs();
         edited[0].content = "hello2".into();
-        assert_ne!(base, transcript_fingerprint(&edited, 80, &no_exp()), "edit");
+        assert_ne!(base, transcript_fingerprint(&edited, 80, &app), "edit");
+        let mut expanded = App::new(crate::config::AppConfig::test());
+        expanded.expanded_tools.insert(3);
         assert_ne!(
             base,
-            transcript_fingerprint(&msgs(), 80, &HashSet::from([3])),
+            transcript_fingerprint(&msgs(), 80, &expanded),
             "expand"
         );
+        let mut themed = App::new(crate::config::AppConfig::test());
+        themed.theme = "hc".into();
+        assert_ne!(base, transcript_fingerprint(&msgs(), 80, &themed), "theme");
         let mut timed = msgs();
         timed[0].elapsed_ms = Some(42);
-        assert_ne!(base, transcript_fingerprint(&timed, 80, &no_exp()), "elapsed");
+        assert_ne!(base, transcript_fingerprint(&timed, 80, &app), "elapsed");
     }
 
     #[test]
@@ -753,5 +919,94 @@ mod tests {
         // Literal text preserved — the model's view and the transcript copy match.
         let joined: Vec<&str> = lines.iter().map(|l| l.spans[0].content.as_ref()).collect();
         assert!(joined.contains(&"--- stdout ---"));
+    }
+}
+#[cfg(test)]
+mod stream_frame_bench {
+    use super::*;
+    use crate::tui::highlight::render_message_body;
+    use std::time::Instant;
+
+    const W: usize = 100;
+
+    fn synthetic() -> Vec<UiMessage> {
+        let code = "```rust\nfn render(rows: &[Row], width: usize, gutter: &str) -> Vec<Line<'a>> {\n    let mut out = Vec::with_capacity(rows.len());\n    for (i, row) in rows.iter().enumerate() {\n        let cell = row.render(width, gutter);\n        out.push(Line::styled(cell, theme::body()));\n    }\n    out\n}\n```\n";
+        let mut msgs = Vec::new();
+        for i in 0..20 {
+            msgs.push(UiMessage { role: UiRole::User, content: format!("task {i}: audit the transcript render path and report frame costs"), tool_call: None, file_diff: None, pending: false, elapsed_ms: None });
+            msgs.push(UiMessage { role: UiRole::Assistant, content: format!("Working on task {i}. Here is the analysis:\n\n## Findings\n\nThe render pipeline wraps prose, wraps code verbatim, and syntax-highlights fenced blocks.\n\n{}\n\n{code}\nApplied per frame.", "paragraph ".repeat(8)), tool_call: None, file_diff: None, pending: false, elapsed_ms: None });
+            msgs.push(UiMessage { role: UiRole::Tool, content: "read_file src/tui/ui/transcript.rs — 420 lines read — 420 lines read".repeat(3), tool_call: None, file_diff: None, pending: false, elapsed_ms: None });
+        }
+        // The message being streamed right now.
+        msgs.push(UiMessage { role: UiRole::Assistant, content: "Streaming frame: the answer so far. ".repeat(60), tool_call: None, file_diff: None, pending: false, elapsed_ms: None });
+        msgs
+    }
+
+    fn fingerprint(messages: &[UiMessage]) -> u64 {
+        // Same shape as transcript_fingerprint (content hash per message).
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        W.hash(&mut h);
+        for m in messages {
+            std::mem::discriminant(&m.role).hash(&mut h);
+            m.content.hash(&mut h);
+        }
+        h.finish()
+    }
+
+    #[test]
+    #[ignore] // throwaway measurement: cargo test --release --lib stream_frame -- --ignored --nocapture
+    fn frame_costs() {
+        let msgs = synthetic();
+        let chars: usize = msgs.iter().map(|m| m.content.len()).sum();
+        println!("\nmessages={} total_chars={chars}", msgs.len());
+
+        let t = Instant::now();
+        for _ in 0..5 { let _ = render_flat(&msgs, W, &App::new(crate::config::AppConfig::test())); }
+        let full = t.elapsed() / 5;
+        let n = render_flat(&msgs, W, &App::new(crate::config::AppConfig::test())).len();
+        println!("FULL render_flat:       {:>10.1?}  ({n} lines)", full);
+
+        // per-message cache: render only the LAST message.
+        let last = msgs.last().unwrap();
+        let t = Instant::now();
+        for _ in 0..50 { let _ = render_message_body(&last.content, W, theme::body()); }
+        println!("CACHED rebuild (last):  {:>10.1?}", t.elapsed() / 50);
+
+        let t = Instant::now();
+        for _ in 0..50 { std::hint::black_box(fingerprint(&msgs)); }
+        println!("fingerprint hash:       {:>10.1?}", t.elapsed() / 50);
+
+        // Streaming frame: assemble (fp hits + last-message render) + the
+        // real visible-window copy. The warm pass measures the all-hit walk
+        // (no misses to render); a live streaming frame adds exactly one
+        // miss — the growing last message, costed by CACHED rebuild above.
+        let app = App::new(crate::config::AppConfig::test());
+        let mut scratch = Vec::new();
+        assemble_transcript(&msgs, W, &app, &mut scratch); // warm the scratch
+        let t = Instant::now();
+        for _ in 0..50 {
+            let (starts, spans) = assemble_transcript(&msgs, W, &app, &mut scratch);
+            std::hint::black_box((starts.last(), spans.len()));
+        }
+        let warm_assemble = t.elapsed() / 50;
+        let (starts, spans) = assemble_transcript(&msgs, W, &app, &mut scratch);
+        let total = starts.last().copied().unwrap_or(0);
+        let cache = TranscriptCache { key: 0, per_msg: scratch, starts, total, tool_spans: spans };
+        let t = Instant::now();
+        for _ in 0..50 {
+            let visible = copy_visible(&cache, total.saturating_sub(30), total);
+            std::hint::black_box(visible.len());
+        }
+        let copy = t.elapsed() / 50;
+        println!("STREAMING frame (copy): {:>10.1?}  (30 visible rows)", copy);
+        println!(
+            "warm-scratch assemble:  {:>10.1?}  ({} msgs, all fp hits)",
+            warm_assemble,
+            msgs.len()
+        );
+        println!(
+            "=> streaming frame ≈ fp + warm assemble + one miss render + copy"
+        );
     }
 }
