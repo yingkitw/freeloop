@@ -243,6 +243,16 @@ Frame composition now: outer fingerprint ~18 µs (O(#messages) — `hash_content
 
 ## Tool transcript UX (2026-11-14)
 
+### UX-fundamentals audit pass (2026-12-21, user request) — 3 findings, 2 fixed + 1 accepted
+
+Walked the main TUI through the real journeys (arrive empty → stream reasoning → content → tools → approve → error → interrupt → scroll) against the seven fundamentals, buffer-level `TestBackend` frames as the verification surface. Findings with receipts:
+
+1. **feedback (High) — the busy phase lied during reasoning**: `ThinkingDelta` mapped to a bare `Refresh`, and `apply_stream_refresh` promoted any `chars>0` to "streaming" — on turn ≥2 the last ASSISTANT row is the previous turn's, so the whole reasoning phase showed `streaming · 500 chars` (a count that never grew) and clobbered the just-set `thinking…` phase from ToolEnd. Fix: `Agent::live_stream_phase()` derives the phase from the last UI row under the lock the Refresh handler already takes — `Some("thinking…")` for a Thinking last row, `Some("streaming")` only for a non-empty Assistant row, `None` preserves the Progress-set phase (tool runs, pre-token). The stale assistant count is zeroed while thinking — the live `[think]` row's `⋯ +N chars` marker is the single volume carrier there (one owner per fact). **The transition-table pin had the clobber as a row (`tool: read_file… + chars 10 → streaming`) — a test pinning buggy behavior is worse than no test; corrected the pin in the same commit.**
+2. **consistency (Medium) — hint copy lagged the mechanism**: the idle status hint said "click/Ctrl+O tool detail" after the expand mechanism became row-generic (thinking rows included). Copy now says "expands detail"; pinned buffer-level (`draw_status_hint_names_both_expandable_row_kinds`) so copy can't drift behind mechanism again. This is also the discoverability answer for the live think row (which carries no per-frame hint by design — the idle hint teaches the mechanism).
+3. **consistency (Medium) — animated dots fought the static ellipsis**: phase copy ends `…` and `busy_dots()` appends `.`/`..`/`...` → `thinking…….`. Fix: `busy_label` trims the trailing `…` — the animation owns the ellipsis, the copy owns the words.
+
+Checked and found sound (no churn): keyboard-only completeness (approvals render `y/n/a`/`y/n` titles, scroll/expand/interrupt/quit all keyed), `/copy` takes the last assistant reply only (never reasoning), bell on Done/Failed, empty-state orientation, scroll window stability while streamed content grows. Deliberately not fixed: scroll offset renders in both the chat title (`↑N`) and the status hint (`↑N scrolled · End latest`) — two guaranteed-visible surfaces, low harm, and the previous redundancy audit chose them; revisit only with evidence of confusion.
+
 ### Thinking rows render compact (2026-12-21, user request: "thinking is quite verbose")
 
 - **Why**: reasoning models (GLM 5.3, DeepSeek-R1, MiniMax-M1) stream thousands of chars of `reasoning_content` before any content — an uncapped `[think]` transcript row floods the screen and its per-frame re-render grows with the reasoning.

@@ -189,6 +189,15 @@ mod tests {
     }
 
     #[test]
+    fn draw_status_hint_names_both_expandable_row_kinds() {
+        // The expand mechanism covers tool blocks AND thinking rows; the
+        // copy used to say "tool detail" only, hiding the think-row toggle.
+        let (mut app, agent) = fixture();
+        let text = draw_text(&mut app, &agent, 80, 24);
+        assert!(text.contains("expands detail"), "generic expand hint:\n{text}");
+    }
+
+    #[test]
     fn draw_scroll_hint_when_scrolled() {
         let (mut app, mut agent) = fixture();
         // Enough rows that `clamp_scroll` doesn't reset the offset.

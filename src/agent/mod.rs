@@ -468,6 +468,23 @@ impl Agent {
             .unwrap_or(0)
     }
 
+    /// Phase word for what is streaming right now, derived from the last UI
+    /// row — the status bar must name what is actually happening. Reasoning
+    /// deltas roll during `thinking…` (and "streaming · N chars" would
+    /// otherwise show a stale previous-turn count for the whole reasoning
+    /// phase); "streaming" is only true once assistant content exists; a tool
+    /// or pre-token row yields `None`, which preserves the phase a Progress
+    /// event set ("tool: …", "calling model…").
+    pub fn live_stream_phase(&self) -> Option<&'static str> {
+        use crate::chat::UiRole;
+        let ui = self.ui_history.lock().unwrap();
+        match ui.last() {
+            Some(m) if m.role == UiRole::Thinking => Some("thinking…"),
+            Some(m) if m.role == UiRole::Assistant && !m.content.is_empty() => Some("streaming"),
+            _ => None,
+        }
+    }
+
     pub fn last_assistant_text(&self) -> Option<String> {
         use crate::chat::UiRole;
         self.ui_history

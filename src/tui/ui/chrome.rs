@@ -333,7 +333,7 @@ pub fn draw_status(
                 format!("↑{} scrolled · End latest", app.scroll)
             }
         } else if w >= 72 {
-            "↑↓ scroll · click/Ctrl+O tool detail · /help · q quit".into()
+            "↑↓ scroll · click/Ctrl+O expands detail · /help · q quit".into()
         } else if w >= 40 {
             "↑↓ scroll · /help · q quit".into()
         } else {

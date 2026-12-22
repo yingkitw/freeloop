@@ -6,11 +6,26 @@ use crate::agent::Agent;
 use crate::session;
 use crate::tui::{AgentEvent, App};
 
-/// Busy-state transition for live token streaming (pure aside from scroll side effects).
-pub(crate) fn apply_stream_refresh(app: &mut App, stream_chars: usize) -> bool {
-    app.stream_chars = stream_chars;
-    if stream_chars > 0 {
-        app.status = "streaming".into();
+/// Busy-state transition for live token streaming (pure aside from scroll
+/// side effects). `live_phase` is derived from the agent's last UI row under
+/// the same lock the caller already takes: `Some("thinking…")` while reasoning
+/// streams, `Some("streaming")` while assistant content does, `None` when
+/// nothing is streaming (tool running, model not yet responding) — `None`
+/// preserves the phase a Progress event set instead of guessing. The stale
+/// assistant count is hidden during the thinking phase: the live `[think]`
+/// row's `⋯ +N chars` marker is the single volume carrier there.
+pub(crate) fn apply_stream_refresh(
+    app: &mut App,
+    stream_chars: usize,
+    live_phase: Option<&'static str>,
+) -> bool {
+    app.stream_chars = if live_phase == Some("thinking…") {
+        0
+    } else {
+        stream_chars
+    };
+    if let Some(phase) = live_phase {
+        app.status = phase.into();
     } else if app.status.is_empty() || app.status == "starting…" {
         app.status = "waiting for tokens…".into();
     }
@@ -72,8 +87,11 @@ pub(crate) fn handle_agent_event(
             false
         }
         AgentEvent::Refresh => {
-            let chars = agent.blocking_lock().streaming_assistant_chars();
-            apply_stream_refresh(app, chars)
+            let (chars, live_phase) = {
+                let a = agent.blocking_lock();
+                (a.streaming_assistant_chars(), a.live_stream_phase())
+            };
+            apply_stream_refresh(app, chars, live_phase)
         }
         AgentEvent::Progress(status) => apply_stream_progress(app, status),
         AgentEvent::Interrupted => {
@@ -193,46 +211,42 @@ mod tests {
         app
     }
 
-    /// Table-driven spec for `apply_stream_refresh` (status preservation vs promotion).
+    /// Table-driven spec for `apply_stream_refresh` (phase derivation vs
+    /// preservation). `chars` is what `streaming_assistant_chars()` reports;
+    /// `live_phase` is what the agent's last UI row says is streaming. A
+    /// stale assistant count (chars > 0 from the previous turn) must NOT
+    /// clobber the tool/thinking phase — it used to flip "thinking…" to
+    /// "streaming" on every turn after the first, showing a count that
+    /// never grew while reasoning rolled (UX audit 2026-12-21).
     #[test]
     fn apply_stream_refresh_transition_table() {
         struct Row {
             before: &'static str,
             chars: usize,
+            live: Option<&'static str>,
             after: &'static str,
+            stream_chars: usize,
         }
+        const STREAMING: Option<&str> = Some("streaming");
+        const THINKING: Option<&str> = Some("thinking\u{2026}");
         const TABLE: &[Row] = &[
-            Row {
-                before: "starting…",
-                chars: 0,
-                after: "waiting for tokens…",
-            },
-            Row {
-                before: "starting…",
-                chars: 3,
-                after: "streaming",
-            },
-            Row {
-                before: "calling model…",
-                chars: 0,
-                after: "calling model…",
-            },
-            Row {
-                before: "tool: read_file…",
-                chars: 0,
-                after: "tool: read_file…",
-            },
-            Row {
-                before: "tool: read_file…",
-                chars: 10,
-                after: "streaming",
-            },
+            Row { before: "starting…", chars: 0, live: None, after: "waiting for tokens…", stream_chars: 0 },
+            Row { before: "starting…", chars: 3, live: STREAMING, after: "streaming", stream_chars: 3 },
+            Row { before: "calling model…", chars: 0, live: None, after: "calling model…", stream_chars: 0 },
+            Row { before: "tool: read_file…", chars: 0, live: None, after: "tool: read_file…", stream_chars: 0 },
+            // The clobber pin, corrected: stale chars during a tool run no
+            // longer claim "streaming".
+            Row { before: "tool: read_file…", chars: 10, live: None, after: "tool: read_file…", stream_chars: 10 },
+            // Reasoning streams: the phase names it, the stale count hides
+            // (the live [think] row carries the reasoning volume marker).
+            Row { before: "calling model…", chars: 0, live: THINKING, after: "thinking…", stream_chars: 0 },
+            Row { before: "tool: read_file…", chars: 500, live: THINKING, after: "thinking…", stream_chars: 0 },
         ];
         for row in TABLE {
             let mut app = test_app(row.before);
-            assert!(apply_stream_refresh(&mut app, row.chars));
+            assert!(apply_stream_refresh(&mut app, row.chars, row.live));
             assert_eq!(app.status, row.after, "before={}", row.before);
-            assert_eq!(app.stream_chars, row.chars);
+            assert_eq!(app.stream_chars, row.stream_chars, "chars for {}", row.before);
         }
     }
 

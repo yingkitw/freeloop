@@ -333,10 +333,14 @@ impl App {
     /// `queued` is deliberately NOT here: the pending-input count belongs to
     /// the input block title, where the user types the next line.
     pub fn busy_label(&self) -> String {
+        // The phase copy carries a static `…` ("thinking…") that the animated
+        // dots would double ("thinking…….") — the animation owns the
+        // ellipsis, the copy owns the words.
+        let phase = self.busy_phase().trim_end_matches('…');
         let mut label = format!(
             "{} {}{}",
             self.busy_spinner(),
-            crate::tools::shell::escape_controls(self.busy_phase()),
+            crate::tools::shell::escape_controls(phase),
             self.busy_dots()
         );
         if let Some(s) = self.busy_elapsed() {
@@ -460,6 +464,19 @@ mod tests {
         let label = app.busy_label();
         assert!(label.contains('⠋') || label.contains('⠙'));
         assert!(label.contains("streaming"));
+    }
+
+    #[test]
+    fn busy_label_does_not_double_the_ellipsis() {
+        // Phase copy ends in `…`; the animated dots own the ellipsis — the
+        // pair must not render "thinking……." (UX audit 2026-12-21).
+        let mut app = minimal_app();
+        app.set_busy();
+        app.status = "thinking\u{2026}".into();
+        let label = app.busy_label();
+        assert!(label.contains("thinking"), "{label}");
+        assert!(!label.contains("\u{2026}\u{2026}"), "doubled ellipsis: {label}");
+        assert!(!label.contains("\u{2026}."), "ellipsis fighting dots: {label}");
     }
 
     #[test]
