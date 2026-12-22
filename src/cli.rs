@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 use crate::config::Provider;
 
-const ABOUT: &str = "Lightweight TUI / ACP coding agent (GLM, Kimi, MiniMax)";
-const PROVIDERS: &str = "glm, kimi, minimax";
+const ABOUT: &str = "Lightweight TUI / ACP coding agent (GLM, Kimi, MiniMax, Vercel AI Gateway)";
+const PROVIDERS: &str = "glm, kimi, minimax, vercel";
 const HINT: &str = "For more information, try '--help'.";
 const TOP_USAGE: &str = "[OPTIONS] [COMMAND]";
 const VERSION: &str = concat!("freeloop ", env!("CARGO_PKG_VERSION"), "\n");
@@ -22,7 +22,7 @@ const VERSION: &str = concat!("freeloop ", env!("CARGO_PKG_VERSION"), "\n");
 /// The global model/config options block, shared by every help screen.
 const GLOBAL_OPTIONS: &str = concat!(
     "      --provider <PROVIDER>\n",
-    "          [possible values: glm, kimi, minimax]\n",
+    "          [possible values: glm, kimi, minimax, vercel]\n",
     "      --model <MODEL>\n",
     "          \n",
     "      --fallback-model <FALLBACK_MODEL>\n",
@@ -45,6 +45,8 @@ const GLOBAL_OPTIONS: &str = concat!(
     "          [env: MOONSHOT_API_KEY=]\n",
     "      --minimax-api-key <MINIMAX_API_KEY>\n",
     "          [env: MINIMAX_API_KEY=]\n",
+    "      --vercel-api-key <VERCEL_API_KEY>\n",
+    "          [env: AI_GATEWAY_API_KEY=]\n",
 );
 
 const HELP_TAIL: &str = "  -h, --help\n          Print help\n";
@@ -164,6 +166,8 @@ pub struct ModelFlags {
     pub kimi_api_key: Option<String>,
 
     pub minimax_api_key: Option<String>,
+
+    pub vercel_api_key: Option<String>,
 }
 
 /// A parse that ended before producing a [`Cli`]: text for stdout (help,
@@ -190,6 +194,7 @@ struct Flags {
     glm_api_key: Option<String>,
     kimi_api_key: Option<String>,
     minimax_api_key: Option<String>,
+    vercel_api_key: Option<String>,
     auto_migrate: bool,
 }
 
@@ -302,6 +307,8 @@ mod tests {
             "k",
             "--minimax-api-key",
             "m",
+            "--vercel-api-key",
+            "v",
             "run",
         ]);
         assert_eq!(cli.model.fallback_model.as_deref(), Some("fb"));
@@ -311,6 +318,7 @@ mod tests {
         assert_eq!(cli.model.glm_api_key.as_deref(), Some("g"));
         assert_eq!(cli.model.kimi_api_key.as_deref(), Some("k"));
         assert_eq!(cli.model.minimax_api_key.as_deref(), Some("m"));
+        assert_eq!(cli.model.vercel_api_key.as_deref(), Some("v"));
         assert!(matches!(cli.command, Some(Command::Tui)));
     }
 
@@ -853,7 +861,13 @@ mod tests {
             .collect();
         let cli = Cli::try_parse_from("freeloop", &args, |name| {
             assert!(
-                ["ZAI_API_KEY", "MOONSHOT_API_KEY", "MINIMAX_API_KEY"].contains(&name),
+                [
+                    "ZAI_API_KEY",
+                    "MOONSHOT_API_KEY",
+                    "MINIMAX_API_KEY",
+                    "AI_GATEWAY_API_KEY"
+                ]
+                .contains(&name),
                 "{name}"
             );
             (name == "ZAI_API_KEY").then(|| "env".to_string())
@@ -867,6 +881,12 @@ mod tests {
             Some(""),
             "set-but-empty env counts as present"
         );
+        // The vercel flag fills from Vercel's own env spelling.
+        let cli = Cli::try_parse_from("freeloop", &[], |name| {
+            (name == "AI_GATEWAY_API_KEY").then(|| "vkey".to_string())
+        })
+        .unwrap();
+        assert_eq!(cli.model.vercel_api_key.as_deref(), Some("vkey"));
     }
 
     #[test]
@@ -875,6 +895,7 @@ mod tests {
             ("glm", Provider::Glm),
             ("KIMI", Provider::Kimi),
             ("Minimax", Provider::Minimax),
+            ("Vercel", Provider::Vercel),
         ] {
             assert_eq!(Provider::from_id(name), Some(p));
         }

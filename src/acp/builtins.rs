@@ -317,6 +317,7 @@ fn provider_name(p: Provider) -> &'static str {
         Provider::Glm => "glm",
         Provider::Kimi => "kimi",
         Provider::Minimax => "minimax",
+        Provider::Vercel => "vercel",
     }
 }
 

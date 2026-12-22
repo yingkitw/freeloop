@@ -166,6 +166,16 @@ impl Cli {
                         "--minimax-api-key <MINIMAX_API_KEY>",
                     )?;
                 }
+                "vercel-api-key" => {
+                    let v = text_value(args, &mut i, inline, "--vercel-api-key <VERCEL_API_KEY>")?;
+                    once(
+                        &mut f.vercel_api_key,
+                        v,
+                        bin,
+                        TOP_USAGE,
+                        "--vercel-api-key <VERCEL_API_KEY>",
+                    )?;
+                }
                 "auto-migrate" if path.is_none() => {
                     flag_once(&mut f.auto_migrate, inline, bin, TOP_USAGE, "", "--auto-migrate")?;
                 }
@@ -202,6 +212,11 @@ impl Cli {
         if f.minimax_api_key.is_none() {
             f.minimax_api_key = env("MINIMAX_API_KEY");
         }
+        if f.vercel_api_key.is_none() {
+            // Vercel's own env spelling — the flag is named for the provider
+            // id, like `--glm-api-key`/`ZAI_API_KEY`.
+            f.vercel_api_key = env("AI_GATEWAY_API_KEY");
+        }
         Ok(Self {
             command,
             model: ModelFlags {
@@ -217,6 +232,7 @@ impl Cli {
                 glm_api_key: f.glm_api_key,
                 kimi_api_key: f.kimi_api_key,
                 minimax_api_key: f.minimax_api_key,
+                vercel_api_key: f.vercel_api_key,
             },
             // `--auto-migrate` only ever turns the default (on) back on.
             auto_migrate: true,

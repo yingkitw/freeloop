@@ -10,6 +10,7 @@ pub fn provider_name(p: Provider) -> &'static str {
         Provider::Glm => "glm",
         Provider::Kimi => "kimi",
         Provider::Minimax => "minimax",
+        Provider::Vercel => "vercel",
     }
 }
 
@@ -249,6 +250,7 @@ mod tests {
         assert_eq!(provider_name(Provider::Glm), "glm");
         assert_eq!(provider_name(Provider::Kimi), "kimi");
         assert_eq!(provider_name(Provider::Minimax), "minimax");
+        assert_eq!(provider_name(Provider::Vercel), "vercel");
     }
 
     #[test]

@@ -27,6 +27,9 @@ pub enum Provider {
     Glm,
     Kimi,
     Minimax,
+    /// Vercel AI Gateway — one key for many providers' models. Model ids are
+    /// `creator/model` slugs (`anthropic/claude-sonnet-5`, `zai/glm-4.6`, …).
+    Vercel,
 }
 
 impl Provider {
@@ -35,6 +38,7 @@ impl Provider {
             Provider::Glm => "https://api.z.ai/api/paas/v4",
             Provider::Kimi => "https://api.moonshot.ai/v1",
             Provider::Minimax => "https://api.minimax.io/v1",
+            Provider::Vercel => "https://ai-gateway.vercel.sh/v1",
         }
     }
 
@@ -43,6 +47,7 @@ impl Provider {
             Provider::Glm => "glm-4.6",
             Provider::Kimi => "kimi-k2-0905-preview",
             Provider::Minimax => "MiniMax-M2.1",
+            Provider::Vercel => "anthropic/claude-sonnet-5",
         }
     }
 
@@ -51,12 +56,16 @@ impl Provider {
             Provider::Glm => "ZAI_API_KEY",
             Provider::Kimi => "MOONSHOT_API_KEY",
             Provider::Minimax => "MINIMAX_API_KEY",
+            // Vercel's own name for it (`AI_GATEWAY_API_KEY` in their docs
+            // and SDK examples) — not the provider-id spelling.
+            Provider::Vercel => "AI_GATEWAY_API_KEY",
         }
     }
 
     pub fn alt_env_var(self) -> Option<&'static str> {
         match self {
             Provider::Glm => Some("GLM_API_KEY"),
+            Provider::Vercel => Some("VERCEL_AI_GATEWAY_API_KEY"),
             _ => None,
         }
     }
@@ -67,14 +76,20 @@ impl Provider {
             Provider::Glm => "glm",
             Provider::Kimi => "kimi",
             Provider::Minimax => "minimax",
+            Provider::Vercel => "vercel",
         }
     }
 
     /// Case-insensitive lookup by [`Self::id`] (CLI/config spelling).
     pub fn from_id(s: &str) -> Option<Provider> {
-        [Provider::Glm, Provider::Kimi, Provider::Minimax]
-            .into_iter()
-            .find(|p| p.id().eq_ignore_ascii_case(s))
+        [
+            Provider::Glm,
+            Provider::Kimi,
+            Provider::Minimax,
+            Provider::Vercel,
+        ]
+        .into_iter()
+        .find(|p| p.id().eq_ignore_ascii_case(s))
     }
 }
 
@@ -85,8 +100,17 @@ impl Provider {
 /// Longest-prefix, not first-match: `glm-5.3-flash` also starts with `glm-5`
 /// and `glm-5.3`, so table order must never be able to silently resolve a
 /// variant to its family's smaller window.
+///
+/// Vercel AI Gateway ids are `creator/model` slugs — the creator prefix is
+/// stripped before lookup, so `zai/glm-4.6` and `moonshotai/kimi-k2` resolve
+/// through the same entries as the bare names. Claude numbers verified
+/// against platform.claude.com (2026-12-22): Sonnet/Opus 5 = 1M, the 4.x era
+/// = 200K standard (the `claude` baseline covers it — under-use is safe).
 pub fn model_context_window(model: &str) -> Option<u32> {
     let m = model.to_ascii_lowercase();
+    // `creator/model` → `model` (only the first segment drops — a slug's
+    // model part never itself contains '/').
+    let m = m.split_once('/').map_or(m.as_str(), |(_, rest)| rest);
     // GLM numbers verified against docs.z.ai model pages (2026-12-21):
     // GLM-5.4/5.3/5.3-Flash/FlashX/5.2 = 1M, GLM-5/5.1/4.7/4.6 = 200K,
     // GLM-4.5 family = 128K. `glm-5-turbo` has no published page — it falls
@@ -98,6 +122,9 @@ pub fn model_context_window(model: &str) -> Option<u32> {
         ("moonshot-v1-128k", 131_072),
         ("moonshot-v1-32k", 32_768),
         ("moonshot-v1-8k", 8_192),
+        ("claude-sonnet-5", 1_048_576),
+        ("claude-opus-5", 1_048_576),
+        ("claude", 200_000),
         ("glm-5.4", 1_048_576),
         ("glm-5.3-flashx-legal", 1_048_576),
         ("glm-5.3-flashx", 1_048_576),
@@ -430,6 +457,16 @@ mod tests {
         assert_eq!(super::model_context_window("kimi-k2-0711"), Some(131_072));
         assert_eq!(super::model_context_window("MiniMax-M2.1"), Some(204_800));
         assert_eq!(super::model_context_window("some-other-model"), None);
+        // Vercel AI Gateway slugs resolve through the same entries.
+        assert_eq!(super::model_context_window("zai/glm-4.6"), Some(204_800));
+        assert_eq!(
+            super::model_context_window("anthropic/claude-sonnet-5"),
+            Some(1_048_576)
+        );
+        assert_eq!(
+            super::model_context_window("anthropic/claude-sonnet-4.6"),
+            Some(200_000)
+        );
     }
 
     #[test]
@@ -741,7 +778,12 @@ mod endpoint_tests {
 
     #[test]
     fn provider_id_roundtrip() {
-        for p in [Provider::Glm, Provider::Kimi, Provider::Minimax] {
+        for p in [
+            Provider::Glm,
+            Provider::Kimi,
+            Provider::Minimax,
+            Provider::Vercel,
+        ] {
             assert_eq!(Provider::from_id(p.id()), Some(p));
         }
         assert_eq!(Provider::from_id("bogus"), None);

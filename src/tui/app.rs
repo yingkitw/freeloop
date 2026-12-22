@@ -130,7 +130,8 @@ pub struct App {
     pub expand_hit_spans: Vec<(usize, usize, usize)>,
     pub pending_approval: Option<CommandApproval>,
     pub pending_write_approval: Option<WriteApproval>,
-    /// Pending `ask_user` — Enter sends the reply, Esc declines.
+    /// Pending `ask_user` — Enter sends the reply (empty line declines), Esc
+    /// stops the run.
     pub pending_ask: Option<AskUserRequest>,
     /// Detect `config.toml` changes for auto `[shell]` reload before each send.
     config_mtime: Option<SystemTime>,

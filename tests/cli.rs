@@ -30,9 +30,29 @@ fn run_isolated(home: &PathBuf, args: &[&str]) -> Output {
         .env_remove("GLM_API_KEY")
         .env_remove("MOONSHOT_API_KEY")
         .env_remove("MINIMAX_API_KEY")
+        .env_remove("AI_GATEWAY_API_KEY")
+        .env_remove("VERCEL_AI_GATEWAY_API_KEY")
         .env_remove("XDG_DATA_HOME")
         .output()
         .expect("spawn freeloop")
+}
+
+/// `run_isolated` plus extra env pairs — for the env-fallback tier.
+fn run_isolated_env(home: &PathBuf, args: &[&str], envs: &[(&str, &str)]) -> Output {
+    let mut cmd = freeloop();
+    cmd.args(args)
+        .env("HOME", home)
+        .env_remove("ZAI_API_KEY")
+        .env_remove("GLM_API_KEY")
+        .env_remove("MOONSHOT_API_KEY")
+        .env_remove("MINIMAX_API_KEY")
+        .env_remove("AI_GATEWAY_API_KEY")
+        .env_remove("VERCEL_AI_GATEWAY_API_KEY")
+        .env_remove("XDG_DATA_HOME");
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    cmd.output().expect("spawn freeloop")
 }
 
 fn stdout(o: &Output) -> String {
@@ -320,6 +340,68 @@ fn exec_prints_mock_reply() {
     );
     assert!(out.status.success(), "stderr: {}", stderr(&out));
     assert!(stdout(&out).contains("hello from mock"), "out: {}", stdout(&out));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn exec_vercel_gateway_slug_round_trips() {
+    let home = tmp("exec-vercel");
+    let (base, reqs) = serve_bodies(vec![sse_text("gateway reply")]);
+    let out = run_isolated(
+        &home,
+        &[
+            "exec",
+            "-p",
+            "hi",
+            "--provider",
+            "vercel",
+            "--vercel-api-key",
+            "vg",
+            "--base-url",
+            &base,
+            "--model",
+            "zai/glm-4.6",
+            "--workdir",
+            home.to_str().unwrap(),
+        ],
+    );
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert!(stdout(&out).contains("gateway reply"), "out: {}", stdout(&out));
+    // The creator/model slug must reach the wire verbatim — any layer that
+    // mangles the '/' would 404 on the gateway (model not found).
+    let body = reqs.lock().unwrap()[0].clone();
+    assert!(
+        body.contains("\"model\":\"zai/glm-4.6\""),
+        "request body lost the slug: {body}"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn exec_vercel_key_fills_from_gateway_env_name() {
+    let home = tmp("exec-vercel-env");
+    let (base, _reqs) = serve_bodies(vec![sse_text("env key ok")]);
+    // No --vercel-api-key flag: the parser fills it from Vercel's own env
+    // spelling (AI_GATEWAY_API_KEY), like ZAI_API_KEY → --glm-api-key.
+    let out = run_isolated_env(
+        &home,
+        &[
+            "exec",
+            "-p",
+            "hi",
+            "--provider",
+            "vercel",
+            "--base-url",
+            &base,
+            "--model",
+            "zai/glm-4.6",
+            "--workdir",
+            home.to_str().unwrap(),
+        ],
+        &[("AI_GATEWAY_API_KEY", "from-env")],
+    );
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert!(stdout(&out).contains("env key ok"), "out: {}", stdout(&out));
     let _ = std::fs::remove_dir_all(&home);
 }
 

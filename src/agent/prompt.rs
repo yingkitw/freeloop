@@ -12,7 +12,7 @@ pub(crate) fn system_prompt(
     mcp_names: &[String],
 ) -> String {
     let mut text = format!(
-        "freeloop agent. Workdir: {}. Use tools for filesystem facts; grep/glob to find paths; patch_file or multi_edit for edits; calculate for arithmetic; concise replies. run_command cwd persists across calls (`cd` is remembered); use background_task for servers, watchers, and other long-running commands.",
+        "freeloop agent. Workdir: {}. Use tools for filesystem facts; grep/glob to find paths; patch_file or multi_edit for edits; calculate for arithmetic; concise replies. Tag every code fence in replies with its language (```rust, not bare ```), including ```text for non-code output, so the terminal renders syntax highlighting. run_command cwd persists across calls (`cd` is remembered); use background_task for servers, watchers, and other long-running commands.",
         workdir.display()
     );
     if shell.is_restrictive() {
@@ -61,6 +61,22 @@ mod tests {
         std::fs::write(dir.join("AGENTS.md"), "always run clippy").unwrap();
         let p = system_prompt(&dir, &ShellPolicy::default(), &SkillCatalog::default(), false, &[]);
         assert!(p.contains("always run clippy"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn asks_for_language_tagged_code_fences() {
+        // Bare ``` fences render unhighlighted — the prompt asks the model
+        // to tag them so syntect can pick the right syntax.
+        let dir = std::env::temp_dir().join("freeloop-prompt-fences");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = system_prompt(&dir, &ShellPolicy::default(), &SkillCatalog::default(), false, &[]);
+        assert!(
+            p.contains("Tag every code fence in replies with its language")
+                && p.contains("```text"),
+            "fence guidance missing: {p}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

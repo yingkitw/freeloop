@@ -19,6 +19,7 @@ pub struct Keys {
     pub glm: Option<String>,
     pub kimi: Option<String>,
     pub minimax: Option<String>,
+    pub vercel: Option<String>,
 }
 
 impl ModelProfile {
@@ -40,6 +41,12 @@ pub fn infer_provider_from_env() -> Provider {
     if std::env::var("MINIMAX_API_KEY").is_ok_and(|v| !v.is_empty()) {
         return Provider::Minimax;
     }
+    if std::env::var("AI_GATEWAY_API_KEY")
+        .or_else(|_| std::env::var("VERCEL_AI_GATEWAY_API_KEY"))
+        .is_ok_and(|v| !v.is_empty())
+    {
+        return Provider::Vercel;
+    }
     Provider::Kimi
 }
 
@@ -51,6 +58,8 @@ pub fn map_opencode_provider_id(id: &str) -> Option<Provider> {
         Some(Provider::Kimi)
     } else if id.contains("minimax") {
         Some(Provider::Minimax)
+    } else if id.contains("vercel") {
+        Some(Provider::Vercel)
     } else {
         None
     }
@@ -67,6 +76,8 @@ pub(crate) fn provider_from_base_url(base_url: &str) -> Option<Provider> {
         Some(Provider::Kimi)
     } else if b.contains("minimax") {
         Some(Provider::Minimax)
+    } else if b.contains("vercel") {
+        Some(Provider::Vercel)
     } else {
         None
     }
@@ -98,6 +109,18 @@ pub fn anthropic_base_to_profile(base_url: &str, token: &str) -> ModelProfile {
             provider: Some(Provider::Kimi),
             model: None,
             base_url: Some(base),
+            keys,
+            ..Default::default()
+        }
+    } else if base.contains("vercel") {
+        // Claude Code pointed at the Vercel AI Gateway's Anthropic-compatible
+        // surface (`https://ai-gateway.vercel.sh`); one key works on the
+        // OpenAI-compatible `/v1` surface freeloop speaks.
+        keys.vercel = Some(token.to_string());
+        ModelProfile {
+            provider: Some(Provider::Vercel),
+            model: None,
+            base_url: Some("https://ai-gateway.vercel.sh/v1".into()),
             keys,
             ..Default::default()
         }

@@ -1,6 +1,6 @@
 # Copy to ~/.config/freeloop/config.toml
 
-provider = "kimi"           # glm | kimi | minimax
+provider = "kimi"           # glm | kimi | minimax | vercel
 model = ""                  # empty = provider default
 # fallback_model = ""       # retried once when the primary model errors
 # weak_model = ""           # cheaper model for read-only steps; escalates to `model` on write/exec
@@ -17,6 +17,7 @@ workdir = "."               # agent file/shell scope
 # glm = "..."
 # kimi = "..."
 # minimax = "..."
+# vercel = "..."            # Vercel AI Gateway key (env AI_GATEWAY_API_KEY too)
 
 # Optional: per-provider base-url overrides when a key targets a non-default
 # endpoint (e.g. Kimi Code plan vs pay-as-you-go Moonshot). Applies to the
@@ -27,6 +28,7 @@ workdir = "."               # agent file/shell scope
 # kimi = "https://api.kimi.com/coding/v1"  # Kimi Code (China)
 # kimi = "https://api.moonshot.cn/v1"      # Moonshot pay-as-you-go (China)
 # minimax = "https://api.minimaxi.com/v1"  # MiniMax CN (coding-plan keys)
+# vercel = "https://ai-gateway.vercel.sh/v1"  # the default — shown for completeness
 
 # Optional: Brave Search key for the web_search tool (env BRAVE_SEARCH_API_KEY
 # or BRAVE_API_KEY also work and take precedence)

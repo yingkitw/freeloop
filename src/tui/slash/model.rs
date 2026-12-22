@@ -55,7 +55,12 @@ pub(super) fn resolve_model_args(args: &[&str], app: &App) -> Result<Option<Mode
 pub(super) fn start_model_fetch(app: &App) -> Option<String> {
     let (rt, tx) = (app.rt.clone()?, app.ev_tx.clone()?);
     let mut targets = Vec::new();
-    for p in [Provider::Glm, Provider::Kimi, Provider::Minimax] {
+    for p in [
+        Provider::Glm,
+        Provider::Kimi,
+        Provider::Minimax,
+        Provider::Vercel,
+    ] {
         let (base, key) = if p == app.config.provider {
             (app.config.base_url.clone(), Ok(app.config.api_key.clone()))
         } else {

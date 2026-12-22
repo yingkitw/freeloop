@@ -212,7 +212,24 @@ fn handle_key(
                 app.resolve_approval(true);
                 app.status.clear();
             }
-            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+            // `n` denies this batch and lets the turn adapt; Esc and the
+            // interrupt chords stop the whole run. The busy hint promises
+            // "Esc or Ctrl+C stop" in every busy state — the modal must not
+            // swallow it (a denied command just re-prompts on the model's
+            // next attempt, so Esc-without-interrupt could never stop it).
+            KeyCode::Esc => {
+                app.resolve_approval(false);
+                app.status.clear();
+                request_interrupt(cancel_tx);
+            }
+            KeyCode::Char('c') | KeyCode::Char('q')
+                if key.modifiers.contains(KeyModifiers::CONTROL) =>
+            {
+                app.resolve_approval(false);
+                app.status.clear();
+                request_interrupt(cancel_tx);
+            }
+            KeyCode::Char('n') | KeyCode::Char('N') => {
                 app.resolve_approval(false);
                 app.status.clear();
             }
@@ -231,7 +248,21 @@ fn handle_key(
                 app.resolve_write_approval(crate::tui::WriteVerdict::Always);
                 app.status.clear();
             }
-            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+            // Same contract as the shell prompt: `n` denies this batch, Esc /
+            // Ctrl+C / Ctrl+Q stop the run.
+            KeyCode::Esc => {
+                app.resolve_write_approval(crate::tui::WriteVerdict::Denied);
+                app.status.clear();
+                request_interrupt(cancel_tx);
+            }
+            KeyCode::Char('c') | KeyCode::Char('q')
+                if key.modifiers.contains(KeyModifiers::CONTROL) =>
+            {
+                app.resolve_write_approval(crate::tui::WriteVerdict::Denied);
+                app.status.clear();
+                request_interrupt(cancel_tx);
+            }
+            KeyCode::Char('n') | KeyCode::Char('N') => {
                 app.resolve_write_approval(crate::tui::WriteVerdict::Denied);
                 app.status.clear();
             }
@@ -241,11 +272,16 @@ fn handle_key(
     }
 
     // `ask_user` pending — the composer is the answer field; Enter sends the
-    // reply to the model, Esc declines, Ctrl+C still interrupts the turn.
-    // Other keys edit normally.
+    // reply to the model (an empty line declines: "(user declined to
+    // answer)"), Esc stops the run, Ctrl+C/Ctrl+Q stop it too. Other keys
+    // edit normally.
     if app.pending_ask.is_some() {
         match key.code {
-            KeyCode::Char('c') | KeyCode::Char('q') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            KeyCode::Char('c') | KeyCode::Char('q')
+                if key.modifiers.contains(KeyModifiers::CONTROL) =>
+            {
+                app.resolve_ask(String::new());
+                app.status.clear();
                 request_interrupt(cancel_tx);
             }
             KeyCode::Enter => {
@@ -257,6 +293,7 @@ fn handle_key(
             KeyCode::Esc => {
                 app.resolve_ask(String::new());
                 app.status.clear();
+                request_interrupt(cancel_tx);
             }
             KeyCode::Char(c) => app.push_char(c),
             KeyCode::Backspace => app.backspace(),
@@ -579,13 +616,20 @@ mod tests {
 
     #[test]
     fn write_approval_keys_resolve_verdicts() {
-        for (code, want) in [
-            (KeyCode::Char('y'), crate::tui::WriteVerdict::Once),
-            (KeyCode::Char('a'), crate::tui::WriteVerdict::Always),
-            (KeyCode::Char('n'), crate::tui::WriteVerdict::Denied),
-            (KeyCode::Esc, crate::tui::WriteVerdict::Denied),
+        // `n` denies the batch but keeps the turn alive; Esc (and the
+        // interrupt chords) deny AND trip the cancel token — "Esc stops"
+        // holds in every busy state, modal or not. The receiver must stay
+        // alive or `watch` drops the send (the real TUI holds one in the
+        // background turn task).
+        for (code, mods, want, stops) in [
+            (KeyCode::Char('y'), KeyModifiers::NONE, crate::tui::WriteVerdict::Once, false),
+            (KeyCode::Char('a'), KeyModifiers::NONE, crate::tui::WriteVerdict::Always, false),
+            (KeyCode::Char('n'), KeyModifiers::NONE, crate::tui::WriteVerdict::Denied, false),
+            (KeyCode::Esc, KeyModifiers::NONE, crate::tui::WriteVerdict::Denied, true),
+            (KeyCode::Char('c'), KeyModifiers::CONTROL, crate::tui::WriteVerdict::Denied, true),
         ] {
-            let (agent, mut app, cancel_tx, kick_tx) = harness();
+            let (agent, mut app, _cancel_tx, kick_tx) = harness();
+            let (cancel_tx, cancel_rx) = watch::channel(false);
             let (tx, rx) = tokio::sync::oneshot::channel();
             app.pending_write_approval = Some(crate::tui::WriteApproval {
                 previews: vec![crate::tools::WritePreview {
@@ -594,20 +638,29 @@ mod tests {
                 }],
                 reply: tx,
             });
-            press(&mut app, &agent, &cancel_tx, &kick_tx, code, KeyModifiers::NONE);
+            press(&mut app, &agent, &cancel_tx, &kick_tx, code, mods);
             assert_eq!(rx.blocking_recv().unwrap(), want);
             assert!(app.pending_write_approval.is_none());
+            assert_eq!(
+                *cancel_rx.borrow(),
+                stops,
+                "cancel token must {} for {code:?}",
+                if stops { "trip" } else { "stay clear" }
+            );
         }
     }
 
     #[test]
     fn approval_yes_no_and_esc_resolve() {
-        for (code, want) in [
-            (KeyCode::Char('y'), true),
-            (KeyCode::Char('n'), false),
-            (KeyCode::Esc, false),
+        // Same split as the write gate: y approves, n denies without
+        // stopping, Esc stops the run (deny + interrupt).
+        for (code, want, stops) in [
+            (KeyCode::Char('y'), true, false),
+            (KeyCode::Char('n'), false, false),
+            (KeyCode::Esc, false, true),
         ] {
-            let (agent, mut app, cancel_tx, kick_tx) = harness();
+            let (agent, mut app, _cancel_tx, kick_tx) = harness();
+            let (cancel_tx, cancel_rx) = watch::channel(false);
             let (tx, rx) = tokio::sync::oneshot::channel();
             app.pending_approval = Some(crate::tui::CommandApproval {
                 commands: vec!["rm x".into()],
@@ -621,7 +674,53 @@ mod tests {
             assert!(app.pending_approval.is_none());
             // Keys are swallowed while the prompt is up — no text typed.
             assert_eq!(app.input, "ignored");
+            assert_eq!(*cancel_rx.borrow(), stops, "cancel state for {code:?}");
         }
+    }
+
+    #[test]
+    fn approval_interrupt_chords_stop_the_run() {
+        // Ctrl+C / Ctrl+Q were swallowed outright while an approval prompt
+        // was up — no key could stop the turn. They now deny + interrupt.
+        for code in [KeyCode::Char('c'), KeyCode::Char('q')] {
+            let (agent, mut app, _cancel_tx, kick_tx) = harness();
+            let (cancel_tx, cancel_rx) = watch::channel(false);
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            app.pending_approval = Some(crate::tui::CommandApproval {
+                commands: vec!["rm x".into()],
+                reply: tx,
+            });
+            press(&mut app, &agent, &cancel_tx, &kick_tx, code, KeyModifiers::CONTROL);
+            assert!(!rx.blocking_recv().unwrap(), "chord denies the batch");
+            assert!(*cancel_rx.borrow(), "chord must trip the interrupt token");
+        }
+    }
+
+    #[test]
+    fn ask_esc_stops_but_enter_declines() {
+        let (agent, mut app, _cancel_tx, kick_tx) = harness();
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.pending_ask = Some(crate::tui::AskUserRequest {
+            question: "which file?".into(),
+            reply: tx,
+        });
+        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Esc, KeyModifiers::NONE);
+        assert_eq!(rx.blocking_recv().unwrap(), "(user declined to answer)");
+        assert!(*cancel_rx.borrow(), "Esc in ask stops the run");
+
+        // Declining WITHOUT stopping stays reachable: Enter on an empty
+        // composer submits the empty answer.
+        let (agent2, mut app2, _cancel_tx2, kick_tx2) = harness();
+        let (cancel_tx2, cancel_rx2) = watch::channel(false);
+        let (tx2, rx2) = tokio::sync::oneshot::channel();
+        app2.pending_ask = Some(crate::tui::AskUserRequest {
+            question: "which file?".into(),
+            reply: tx2,
+        });
+        press(&mut app2, &agent2, &cancel_tx2, &kick_tx2, KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(rx2.blocking_recv().unwrap(), "(user declined to answer)");
+        assert!(!*cancel_rx2.borrow(), "Enter-decline must not stop the run");
     }
 
     #[test]

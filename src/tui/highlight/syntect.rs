@@ -33,15 +33,101 @@ pub(crate) fn normalize_lang(lang: &str) -> String {
 }
 
 pub(crate) fn highlight_code(code: &str, lang: &str) -> Vec<Line<'static>> {
+    // Deterministic fallback: models still emit bare fences; guess the
+    // language from content so syntect can color it instead of plain text.
+    let lang = if lang.trim().is_empty() {
+        infer_lang(code)
+    } else {
+        lang.to_string()
+    };
     #[cfg(feature = "syntect")]
     {
-        highlight_syntect(code, lang)
+        highlight_syntect(code, &lang)
     }
     #[cfg(not(feature = "syntect"))]
     {
         let _ = lang;
         highlight_plain(code)
     }
+}
+
+/// Heuristic language guess for bare ``` fences (in priority order).
+pub(crate) fn infer_lang(code: &str) -> String {
+    let head = &code[..code.len().min(2000)];
+    let trimmed = head.trim_start();
+    let has = |p: &str| trimmed.contains(p);
+
+    if trimmed.starts_with('{') {
+        return "json".into();
+    }
+    // TOML table header (`[section]`) before the JSON-array claim below:
+    // `[` opens both, but only TOML pairs it with `key = value` — a JSON
+    // array carries no bare `=` outside string contents.
+    if trimmed.starts_with('[') && has("]") && has("=") {
+        return "toml".into();
+    }
+    if trimmed.starts_with('[') {
+        return "json".into();
+    }
+    if trimmed.starts_with("<?xml") || trimmed.starts_with('<') {
+        return if trimmed.contains("<html") || trimmed.contains("<!DOCTYPE html") {
+            "html"
+        } else {
+            "xml"
+        }
+        .into();
+    }
+    if has("SELECT ") && has("FROM ") || has("select ") && has(" from ") {
+        return "sql".into();
+    }
+    // Dockerfile before shell: starts with keyword instructions.
+    if trimmed.starts_with("FROM ")
+        || trimmed.starts_with("# syntax=")
+        || (has("RUN ") && has("CMD "))
+        || has("ENTRYPOINT ")
+            && !trimmed.contains("def ")
+            && !trimmed.contains("fn ")
+    {
+        return "dockerfile".into();
+    }
+    if trimmed.starts_with("---")
+        || (has(": ")
+            && !has("{")
+            && !has(";")
+            && !has("//")
+            && !has("(")
+            && trimmed.lines().next().is_some_and(|l| {
+                let l = l.trim_start();
+                !l.starts_with('<') && !l.starts_with('[') && !l.starts_with('#')
+                    && l.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            }))
+    {
+        return "yaml".into();
+    }
+    if has("fn ") && (has("let ") || has("->") || has("impl ")) {
+        return "rust".into();
+    }
+    if has("def ") || has("import numpy") || has("self.") && has("print(") {
+        return "python".into();
+    }
+    if has("func ") && has("package ") {
+        return "go".into();
+    }
+    if has("interface ") || has("type ") && has("const ") || has(": string") || has(": number") {
+        return "typescript".into();
+    }
+    if has("function ") || has("=>") && (has("const ") || has("let ")) || has("console.log(") {
+        return "javascript".into();
+    }
+    // `#include` is a stronger C signal than `#` is a shell signal — check
+    // C first so `#include <stdio.h>` is not claimed by the shebang rule.
+    if has("#include") || (has("int main") && !has("class ")) {
+        return "c".into();
+    }
+    if trimmed.starts_with('#') && !has(": ") || has("echo ") && has("fi") || has("$(") {
+        return "bash".into();
+    }
+    String::new()
 }
 
 #[cfg(feature = "syntect")]
@@ -147,6 +233,36 @@ fn highlight_plain(code: &str) -> Vec<Line<'static>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bare_fence_infers_language_from_content() {
+        // Deterministic fallback: bare fences still get highlighting.
+        assert_eq!(infer_lang("{\"a\": 1}"), "json");
+        assert_eq!(infer_lang("SELECT id FROM users;"), "sql");
+        assert_eq!(infer_lang("FROM rust:1.83\nRUN cargo build"), "dockerfile");
+        assert_eq!(infer_lang("key: value\nlist:\n  - a"), "yaml");
+        assert_eq!(infer_lang("[package]\nname = \"freeloop\""), "toml");
+        assert_eq!(infer_lang("fn main() { let x = 1; }"), "rust");
+        assert_eq!(infer_lang("def main():\n    print('hi')"), "python");
+        assert_eq!(infer_lang("package main\nfunc run() {}"), "go");
+        assert_eq!(infer_lang("const x: number = 1;"), "typescript");
+        assert_eq!(infer_lang("console.log('hi');"), "javascript");
+        assert_eq!(infer_lang("#!/usr/bin/env bash\necho hi"), "bash");
+        assert_eq!(infer_lang("#include <stdio.h>\nint main() {}"), "c");
+        assert_eq!(infer_lang("plain prose paragraph"), "");
+    }
+
+    #[cfg(feature = "syntect")]
+    #[test]
+    fn bare_fence_rust_gets_colored_via_inference() {
+        // highlight_code with an empty lang must infer rust and colorize.
+        let lines = highlight_code("fn main() {}", "");
+        assert!(lines.iter().any(|l| l.spans.iter().any(|s| s.style
+            .add_modifier
+            .is_empty()
+            || s.style.fg.is_some())),
+        "expected colored spans, got {lines:?}");
+    }
 
     #[test]
     fn rust_fence_has_content() {

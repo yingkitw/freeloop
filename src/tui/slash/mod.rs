@@ -247,7 +247,7 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
                 match start_model_fetch(app) {
                     Some(note) => agent.push_system(note),
                     None => agent.push_system(format!(
-                        "model: {} · {} · {}\n/model <name> · /model <provider> [name] — providers: glm, kimi, minimax",
+                        "model: {} · {} · {}\n/model <name> · /model <provider> [name] — providers: glm, kimi, minimax, vercel",
                         provider_name(app.config.provider),
                         app.config.model,
                         app.config.base_url

@@ -1,6 +1,6 @@
 # freeloop
 
-A minimal terminal coding agent inspired by pi / opencode. Single Rust binary, OpenAI-compatible chat + tools against **GLM (Z.AI)**, **Kimi (Moonshot)**, and **MiniMax**.
+A minimal terminal coding agent inspired by pi / opencode. Single Rust binary, OpenAI-compatible chat + tools against **GLM (Z.AI)**, **Kimi (Moonshot)**, **MiniMax**, and the **Vercel AI Gateway**.
 
 ## Install
 
@@ -27,6 +27,7 @@ Set one key for your provider (or use flags / config file):
 | GLM      | `ZAI_API_KEY` or `GLM_API_KEY` |
 | Kimi     | `MOONSHOT_API_KEY` |
 | MiniMax  | `MINIMAX_API_KEY` |
+| Vercel AI Gateway | `AI_GATEWAY_API_KEY` or `VERCEL_AI_GATEWAY_API_KEY` |
 
 Optional config: `~/.config/freeloop/config.toml` (see `config.example.toml`). Optional `[shell].allowlist` prefixes restrict `run_command`; `require_approval = true` or an allowlist block triggers a **y/n** prompt in the TUI before the shell runs. Web search is optional too: set `BRAVE_SEARCH_API_KEY` (or `[web].brave_api_key`) to enable the `web_search` tool.
 
@@ -72,6 +73,11 @@ freeloop --provider glm --model glm-4.6
 export MINIMAX_API_KEY=...
 freeloop --provider minimax --model MiniMax-M2.1
 
+# Vercel AI Gateway — one key for hundreds of models; ids are creator/model
+# slugs (browse https://vercel.com/ai-gateway/models or run /model in the TUI)
+export AI_GATEWAY_API_KEY=...
+freeloop --provider vercel --model zai/glm-4.6
+
 # Custom base URL (proxy / China endpoint)
 freeloop --provider kimi --base-url https://api.moonshot.cn/v1
 ```
@@ -86,7 +92,7 @@ freeloop --provider kimi --base-url https://api.moonshot.cn/v1
 - `Ctrl+P` / `Ctrl+N` — recall older / newer submitted prompts (Codex-style history)
 - `@path` — attach workdir files to the API message (`Tab` completes); `$skill-id` — attach a **skill** (`Tab` on `$` prefix); paths skip `.git` / `target` / `node_modules`
 - `Esc` — clear input; while busy, **interrupt** the current turn
-- `Esc` / `Ctrl+C` / `Ctrl+Q` while busy — stop streaming (does not quit); typing `stop` (or `wait`/`halt`) also interrupts
+- `Esc` / `Ctrl+C` / `Ctrl+Q` while busy — stop streaming (does not quit), **including while an approval or model question is on screen** (Esc stops the whole run; `y`/`n`-style answers still decide just that batch); typing `stop` (or `wait`/`halt`) also interrupts
 - **Keep typing while busy** — `Enter` queues the message (`queued N` in the status bar); it sends automatically when the turn finishes **and is injected mid-run at each tool-step boundary** (steering — course-correct a long tool loop without aborting). **`+ <message>` pipelines instead**: the line waits for the current task to complete and sends only then — no steering. Interrupting restores queued lines to the composer instead of sending them
 - While a turn runs: spinner + live phase/progress in the status bar (`thinking` phases, streamed char count, queued count) — the transcript itself stays quiet (no duplicate progress row)
 - `↑` / `↓` — scroll transcript when input is empty

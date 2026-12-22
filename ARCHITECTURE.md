@@ -73,6 +73,7 @@ All backends use the same JSON schema (`ChatRequest` / `ChatResponse`). Defaults
 | glm | `https://api.z.ai/api/paas/v4` |
 | kimi | `https://api.moonshot.ai/v1` |
 | minimax | `https://api.minimax.io/v1` |
+| vercel | `https://ai-gateway.vercel.sh/v1` (Vercel AI Gateway; model ids are `creator/model` slugs like `zai/glm-4.6`) |
 
 URLs omit trailing slashes; paths are joined as `{base}/chat/completions`. Streaming uses SSE; non-stream fallback if the request fails.
 

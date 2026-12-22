@@ -142,6 +142,7 @@ pub(crate) struct FileKeys {
     pub glm: Option<String>,
     pub kimi: Option<String>,
     pub minimax: Option<String>,
+    pub vercel: Option<String>,
 }
 
 pub fn load_config_file() -> Result<Option<FileConfig>> {
@@ -453,12 +454,14 @@ pub fn resolve_api_key(
         Provider::Glm => flags.glm_api_key.clone(),
         Provider::Kimi => flags.kimi_api_key.clone(),
         Provider::Minimax => flags.minimax_api_key.clone(),
+        Provider::Vercel => flags.vercel_api_key.clone(),
     };
 
     let from_file = file.and_then(|f| match provider {
         Provider::Glm => f.keys.as_ref().and_then(|k| k.glm.clone()),
         Provider::Kimi => f.keys.as_ref().and_then(|k| k.kimi.clone()),
         Provider::Minimax => f.keys.as_ref().and_then(|k| k.minimax.clone()),
+        Provider::Vercel => f.keys.as_ref().and_then(|k| k.vercel.clone()),
     });
 
     if let Some(k) = from_cli.or(from_file) {
@@ -665,6 +668,24 @@ extra_read_dirs = ["~/.ssh", "../sneaky"]
             Ok(k) => assert!(!k.is_empty()),
             Err(e) => assert!(e.to_string().contains("MINIMAX_API_KEY"), "{e}"),
         }
+    }
+
+    #[test]
+    fn resolve_key_reads_vercel_slot() {
+        // Deterministic leg of the Vercel chain — the `[keys] vercel` slot
+        // beats env (the flag/file/env precedence is shared with the other
+        // providers, so only the new slot needs pinning).
+        let file = FileConfig {
+            keys: Some(FileKeys {
+                vercel: Some("gateway-key".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_api_key(&ModelFlags::default(), Some(&file), Provider::Vercel).unwrap(),
+            "gateway-key"
+        );
     }
 
     #[test]

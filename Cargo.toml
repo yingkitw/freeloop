@@ -1,8 +1,8 @@
 [package]
 name = "freeloop"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
-description = "Lightweight TUI coding agent (GLM, Kimi, MiniMax)"
+description = "Lightweight TUI coding agent (GLM, Kimi, MiniMax, Vercel AI Gateway)"
 license = "Apache-2.0"
 authors = ["Ying Kit WONG"]
 repository = "https://github.com/yingkitw/freeloop"

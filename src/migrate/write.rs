@@ -13,6 +13,7 @@ pub fn config_lines(profile: &ModelProfile, header: &str) -> Vec<String> {
         Provider::Glm => "glm",
         Provider::Kimi => "kimi",
         Provider::Minimax => "minimax",
+        Provider::Vercel => "vercel",
     };
     let mut lines = vec![header.into(), format!("provider = \"{provider_name}\"")];
     // `{s:?}` debug-quoting is TOML basic-string escaping — source config
@@ -70,7 +71,11 @@ pub fn write_config(profile: &ModelProfile, dir: &Path) -> Result<()> {
 }
 
 pub fn append_keys(lines: &mut Vec<String>, keys: &Keys) {
-    if keys.glm.is_none() && keys.kimi.is_none() && keys.minimax.is_none() {
+    if keys.glm.is_none()
+        && keys.kimi.is_none()
+        && keys.minimax.is_none()
+        && keys.vercel.is_none()
+    {
         return;
     }
     lines.push("[keys]".into());
@@ -82,6 +87,9 @@ pub fn append_keys(lines: &mut Vec<String>, keys: &Keys) {
     }
     if let Some(k) = &keys.minimax {
         lines.push(format!("minimax = {k:?}"));
+    }
+    if let Some(k) = &keys.vercel {
+        lines.push(format!("vercel = {k:?}"));
     }
 }
 
@@ -105,6 +113,7 @@ mod tests {
             (Provider::Glm, "glm"),
             (Provider::Kimi, "kimi"),
             (Provider::Minimax, "minimax"),
+            (Provider::Vercel, "vercel"),
         ] {
             let lines = config_lines(&profile(p), "# h");
             let text = lines.join("\n");
@@ -145,12 +154,14 @@ mod tests {
             glm: Some("g".into()),
             kimi: None,
             minimax: Some("mm".into()),
+            vercel: Some("vg".into()),
         };
         append_keys(&mut lines, &keys);
         let text = lines.join("\n");
         assert!(text.contains("[keys]"));
         assert!(text.contains("glm = \"g\""));
         assert!(text.contains("minimax = \"mm\""));
+        assert!(text.contains("vercel = \"vg\""));
         assert!(!text.contains("kimi ="));
 
         let mut none = Vec::new();

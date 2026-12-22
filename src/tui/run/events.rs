@@ -142,16 +142,19 @@ pub(crate) fn handle_agent_event(
         }
         AgentEvent::CommandApproval(req) => {
             app.pending_approval = Some(req);
-            app.status = "approve or deny (y/n)".into();
+            app.status = "approve or deny (y/n · Esc stops)".into();
             true
         }
         AgentEvent::WriteApproval(req) => {
             app.pending_write_approval = Some(req);
-            app.status = "approve write (y/n, a=always)".into();
+            app.status = "approve write (y/n, a=always · Esc stops)".into();
             true
         }
         AgentEvent::AskUser(req) => {
-            app.status = format!("model asks: {} — type answer, Esc declines", req.question);
+            app.status = format!(
+                "model asks: {} — type answer · Esc stops the run",
+                req.question
+            );
             app.pending_ask = Some(req);
             true
         }

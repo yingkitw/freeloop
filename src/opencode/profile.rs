@@ -75,6 +75,7 @@ fn set_key(keys: &mut crate::migrate::Keys, provider: Provider, key: String) {
         Provider::Glm => keys.glm = Some(key),
         Provider::Kimi => keys.kimi = Some(key),
         Provider::Minimax => keys.minimax = Some(key),
+        Provider::Vercel => keys.vercel = Some(key),
     }
 }
 
@@ -126,6 +127,7 @@ fn merge_auth_doc(profile: &mut ModelProfile, doc: &Value) {
             Provider::Glm => &mut profile.keys.glm,
             Provider::Kimi => &mut profile.keys.kimi,
             Provider::Minimax => &mut profile.keys.minimax,
+            Provider::Vercel => &mut profile.keys.vercel,
         };
         if slot.is_none() {
             *slot = Some(key.to_string());

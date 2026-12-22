@@ -65,6 +65,7 @@ pub(crate) fn parse_codex_config(text: &str) -> Option<ModelProfile> {
             Provider::Glm => p.keys.glm = Some(val),
             Provider::Kimi => p.keys.kimi = Some(val),
             Provider::Minimax => p.keys.minimax = Some(val),
+            Provider::Vercel => p.keys.vercel = Some(val),
         }
     }
     Some(p)
@@ -125,7 +126,11 @@ fn push_claude_code(out: &mut Vec<DetectedTool>) {
                 }
             }
             p.shell_allowlist = claude_shell_prefixes(&v);
-            if p.model.is_some() || p.keys.glm.is_some() || p.keys.kimi.is_some() {
+            if p.model.is_some()
+                || p.keys.glm.is_some()
+                || p.keys.kimi.is_some()
+                || p.keys.vercel.is_some()
+            {
                 profile = Some(p);
             }
         }

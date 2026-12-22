@@ -79,6 +79,7 @@ pub(crate) fn manual_setup_steps() -> String {
     s.push_str("           ZAI_API_KEY        (glm — Z.ai GLM)\n");
     s.push_str("           MOONSHOT_API_KEY   (kimi — Moonshot)\n");
     s.push_str("           MINIMAX_API_KEY    (minimax)\n");
+    s.push_str("           AI_GATEWAY_API_KEY (vercel — Vercel AI Gateway)\n");
     s.push_str("       - or write ~/.config/freeloop/config.toml:\n");
     s.push_str("           provider = \"glm\"\n");
     s.push_str("           model = \"glm-4.6\"\n");
@@ -105,13 +106,15 @@ fn bootstrap_fresh_machine() -> Result<()> {
     println!("  1) glm (Z.ai GLM)   — ZAI_API_KEY");
     println!("  2) kimi (Moonshot)  — MOONSHOT_API_KEY");
     println!("  3) minimax          — MINIMAX_API_KEY");
-    print!("Provider [1-3, enter=1]: ");
+    println!("  4) vercel (AI Gateway) — AI_GATEWAY_API_KEY");
+    print!("Provider [1-4, enter=1]: ");
     let _ = std::io::stdout().flush();
     let mut line = String::new();
     std::io::stdin().read_line(&mut line)?;
     let provider = match line.trim() {
         "2" | "kimi" => Provider::Kimi,
         "3" | "minimax" => Provider::Minimax,
+        "4" | "vercel" => Provider::Vercel,
         _ => Provider::Glm,
     };
     print!("Model [enter = {}]: ", provider.default_model());
