@@ -243,6 +243,15 @@ Frame composition now: outer fingerprint ~18 µs (O(#messages) — `hash_content
 
 ## Tool transcript UX (2026-11-14)
 
+### Thinking rows render compact (2026-12-21, user request: "thinking is quite verbose")
+
+- **Why**: reasoning models (GLM 5.3, DeepSeek-R1, MiniMax-M1) stream thousands of chars of `reasoning_content` before any content — an uncapped `[think]` transcript row floods the screen and its per-frame re-render grows with the reasoning.
+- **Contract** (`render_thinking_row`, `tui/ui/transcript.rs`): **live** (busy + last row + Thinking + not expanded) → newest ~320 **bytes** (char-snapped `tail_slice`, O(cap) per frame) under an exact `⋯ +N chars` marker; **collapsed** (default once the stream moves on) → ~240-char head excerpt + `⋯ +N chars — click or Ctrl+O to expand`; **expanded** → full text. Only the render is bounded — full text always lives in `ui_history` (session save, `/export`, ACP thought chunks unaffected).
+- **Expand mechanism is row-generic now**: thinking rows joined the tool-block hit-span machinery — `expanded_rows`/`toggle_row_expand`/`expand_hit_spans`/`focus_expandable_idx`/`pick_visible_expandable` (renamed from `tool_*` — when a mechanism's domain grows, rename it in the same commit; compiler-verified, ~40 mechanical sites). `assemble_transcript` pushes spans for Thinking rows too.
+- **fp interplay (the subtle part)**: the busy flip is NOT content, but it changes the render (tail ↔ collapsed) — so `transcript_fingerprint` hashes `busy_since.is_some()` AND `msg_fingerprint` takes a `live: bool` (busy && idx is last && Thinking). Without it the tail stuck forever after turn end. Rule: **a fingerprint must carry every render-relevant input, including state that lives outside the message**. Busy flips ≤2×/turn, so no rebuild storms.
+- **`pending` is tool-block-only** (`pending_tool` slot in turn.rs) — don't reuse it as a "live streaming" signal for thinking rows; "live" there means busy + last row.
+- Tests: collapse/hint, short-no-marker, live-tail↔collapse transitions, expanded-full, spans include thinking, busy-flip fp invalidation (6 new in `transcript.rs`).
+
 - One `UiMessage::tool_result` per tool round-trip (`tool_call` metadata); legacy `→ name(...)` rows still render.
 - Expand/collapse: `App.expanded_tools`, key `Ctrl+O` (bottom-visible tool) or mouse click on tool line span (`tool_hit_spans` updated each draw).
 - `execute_tool` returns `ToolOutcome { body, file_diff }`; API history gets `body` only; UI may attach `FileDiffUi`.

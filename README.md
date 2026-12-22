@@ -88,9 +88,9 @@ freeloop --provider kimi --base-url https://api.moonshot.cn/v1
 - `Esc` — clear input; while busy, **interrupt** the current turn
 - `Esc` / `Ctrl+C` / `Ctrl+Q` while busy — stop streaming (does not quit); typing `stop` (or `wait`/`halt`) also interrupts
 - **Keep typing while busy** — `Enter` queues the message (`queued N` in the status bar); it sends automatically when the turn finishes **and is injected mid-run at each tool-step boundary** (steering — course-correct a long tool loop without aborting). **`+ <message>` pipelines instead**: the line waits for the current task to complete and sends only then — no steering. Interrupting restores queued lines to the composer instead of sending them
-- While a turn runs: spinner in header, chat title, status bar, and a progress row at the transcript bottom (`thinking` / `streaming…`)
+- While a turn runs: spinner + live phase/progress in the status bar (`thinking` phases, streamed char count, queued count) — the transcript itself stays quiet (no duplicate progress row)
 - `↑` / `↓` — scroll transcript when input is empty
-- `Ctrl+O` or **click** a tool block — expand/collapse tool call detail (name + short args when collapsed; full args/result when expanded)
+- `Ctrl+O` or **click** a tool block or `[think]` row — expand/collapse detail (tool: name + short args when collapsed, full args/result when expanded; thinking: head excerpt + `+N chars` hint when collapsed, full reasoning when expanded)
 - `Ctrl+U` — clear input line
 - `PgUp` / `PgDn` — scroll by screen
 - `Home` / `End` — oldest / newest messages
@@ -103,11 +103,11 @@ freeloop --provider kimi --base-url https://api.moonshot.cn/v1
 - `.claude/commands/*.md` — project slash commands (`/name` sends the file body to the model, args appended)
 - Session header shows **version, provider, model, path:git-branch, context size (+ % of the model's window), API host**; `/status` prints full details and `/context` shows where the tokens sit (per-role breakdown, heaviest messages, current-turn real usage). A `turn · N calls · X in + Y out · Ns` line closes each turn (`/quiet` silences routine token lines)
 - The model never gets the full history: requests are windowed to the **last 12 user turns** and **~48k est tokens** (stored history stays intact for `/rewind`; `/context` shows `wire: X of Y turns`)
-- Transcript: **Markdown** (tables, bold/links/blockquotes), **syntect** code, **Mermaid** (real ASCII layout: boxed nodes + `▼`/`►` connectors for `flowchart TD`/`LR`), collapsible **tool** rows (mouse or `Ctrl+O`) that appear live (`◌ … running`) and show elapsed time, unified diff on **write/patch**; `[sys]` status lines use ▏ bars (live only — not saved in session JSON)
+- Transcript: **Markdown** (tables, bold/links/blockquotes), **syntect** code, **Mermaid** (real ASCII layout: boxed nodes + `▼`/`►` connectors for `flowchart TD`/`LR`), collapsible **tool** and **thinking** rows (mouse or `Ctrl+O`) that appear live (`◌ … running`; `[think]` shows a rolling tail while reasoning streams, then a collapsed excerpt), unified diff on **write/patch**; `[sys]` status lines use ▏ bars (live only — not saved in session JSON)
 - **Mouse wheel**, **↑/↓**, **PgUp/PgDn**, **Home/End** — scroll transcript (when the input line is empty)
 - **Drag-select + Cmd/Ctrl+C** — copy any transcript text (drags are left to the terminal, so selection always works)
 - **Terminal title** — window/tab shows `freeloop · dir[:branch]` and a `●` while the agent is working
-- **Click** a tool row or **`Ctrl+O`** — expand/collapse tool detail; **`/copy`** for clean clipboard text
+- **Click** a tool/thinking row or **`Ctrl+O`** — expand/collapse detail; **`/copy`** for clean clipboard text
 
 The agent can **read/write/patch files** (patch tolerates minor whitespace drift), **`grep`** (literal search in tree), **list directories**, **run shell commands** (64 KiB output cap per stream), **calculate arithmetic** without shell execution, and maintain a **`todo_write`** task list (`.freeloop/todos.json`) under the configured working directory (same privilege as your user). Reads may extend to extra directories via `--add-dir <path>` (repeatable) or `extra_read_dirs` in the global `config.toml` — **read-only**; writes stay confined to the workdir.
 

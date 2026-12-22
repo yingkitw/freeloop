@@ -178,7 +178,7 @@ pub(crate) fn handle_crossterm_event(
                     if let Some(idx) =
                         app.tool_msg_at_transcript_click(mouse.column, mouse.row)
                     {
-                        app.toggle_tool_expand(idx);
+                        app.toggle_row_expand(idx);
                     }
                 }
                 _ => {}
@@ -191,8 +191,8 @@ pub(crate) fn handle_crossterm_event(
             // invalidated immediately on SIGWINCH so wrapped lines, cursor
             // position, and mouse hit-spans recompute on the next frame.
             app.transcript_cache = None;
-            app.tool_hit_spans.clear();
-            app.focus_tool_msg_idx = None;
+            app.expand_hit_spans.clear();
+            app.focus_expandable_idx = None;
             Ok(InputAction::Continue)
         }
         _ => Ok(InputAction::Continue),
@@ -349,8 +349,8 @@ fn handle_key(
         // Ctrl+O toggles the focused tool block (plain `o` must type — it
         // collides with the first letter of a message when input is empty).
         KeyCode::Char('o') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            if let Some(idx) = app.focus_tool_msg_idx {
-                app.toggle_tool_expand(idx);
+            if let Some(idx) = app.focus_expandable_idx {
+                app.toggle_row_expand(idx);
             }
         }
         KeyCode::Char(c) => app.push_char(c),
@@ -684,18 +684,18 @@ mod tests {
     #[test]
     fn ctrl_o_toggles_focused_tool_expand() {
         let (agent, mut app, cancel_tx, kick_tx) = harness();
-        app.focus_tool_msg_idx = Some(3);
+        app.focus_expandable_idx = Some(3);
         press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::CONTROL);
-        assert!(app.expanded_tools.contains(&3));
+        assert!(app.expanded_rows.contains(&3));
         press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::CONTROL);
-        assert!(!app.expanded_tools.contains(&3));
+        assert!(!app.expanded_rows.contains(&3));
         // Plain 'o' types normally even with no input text (regression: it
         // used to be swallowed by the empty-input expand binding).
         press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::NONE);
         assert_eq!(app.input, "o");
         app.clear_input();
         press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::CONTROL);
-        assert!(app.expanded_tools.contains(&3));
+        assert!(app.expanded_rows.contains(&3));
     }
 
     #[test]

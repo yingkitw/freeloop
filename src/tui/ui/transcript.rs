@@ -15,6 +15,13 @@ use crate::tui::theme;
 
 const COLLAPSED_RESULT_CHARS: usize = 480;
 
+/// Thinking rows collapse harder than tool results: reasoning is prose a
+/// user skims at most, and the full text stays one toggle away.
+const THINKING_COLLAPSED_CHARS: usize = 240;
+/// Live tail window in BYTES (char-snapped) so the per-frame cost is constant
+/// regardless of how long the reasoning grows.
+const THINKING_TAIL_BYTES: usize = 320;
+
 pub fn draw_transcript(frame: &mut Frame, area: Rect, agent: &Agent, app: &mut App) {
     let width = area.width.saturating_sub(2).max(1) as usize;
     app.transcript_viewport = area.height.saturating_sub(2).max(1);
@@ -25,7 +32,7 @@ pub fn draw_transcript(frame: &mut Frame, area: Rect, agent: &Agent, app: &mut A
     // history is borrowed under the history lock for this pass only (a deep
     // clone per frame was the last O(history) cost in the streaming loop);
     // the window copy after scroll math needs no messages.
-    let (total, tool_spans, cached) = agent.with_ui_messages(|messages: &[UiMessage]| {
+    let (total, expandable_spans, cached) = agent.with_ui_messages(|messages: &[UiMessage]| {
         if messages.is_empty() {
             // Fresh session: one orientation line, nothing to cache.
             return (1, Vec::new(), false);
@@ -51,17 +58,17 @@ pub fn draw_transcript(frame: &mut Frame, area: Rect, agent: &Agent, app: &mut A
                 per_msg: scratch,
                 starts,
                 total,
-                tool_spans: spans,
+                expandable_spans: spans,
             });
         }
         let cache = app
             .transcript_cache
             .as_ref()
             .expect("rebuild populated the cache");
-        (cache.total, cache.tool_spans.clone(), true)
+        (cache.total, cache.expandable_spans.clone(), true)
     });
-    app.focus_tool_msg_idx = pick_visible_tool(
-        &tool_spans,
+    app.focus_expandable_idx = pick_visible_expandable(
+        &expandable_spans,
         total,
         viewport,
         usize::from(app.scroll),
@@ -85,7 +92,7 @@ pub fn draw_transcript(frame: &mut Frame, area: Rect, agent: &Agent, app: &mut A
 
     app.transcript_rect = area;
     app.transcript_visible_start = start;
-    app.tool_hit_spans = tool_spans;
+    app.expand_hit_spans = expandable_spans;
 
     // Static title: the spinner already lives in the status bar. A second
     // animated glyph in a border adds motion without information.
@@ -136,9 +143,12 @@ fn transcript_fingerprint(messages: &[UiMessage], width: usize, app: &App) -> u6
     // Theme changes restyle every message — the per-message fingerprints
     // below carry it too, this keeps the outer key honest.
     app.theme.as_str().hash(&mut h);
+    // Busy flips re-render the live thinking row (tail view ↔ collapsed)
+    // even when no content changed — at most two flips per turn.
+    app.busy_since.is_some().hash(&mut h);
     // Order-independent: HashSet iteration order isn't a rendered input.
     let exp: u64 = app
-        .expanded_tools
+        .expanded_rows
         .iter()
         .fold(0u64, |acc, i| acc ^ (*i as u64).wrapping_mul(0x9e37_79b9));
     exp.hash(&mut h);
@@ -163,16 +173,18 @@ fn transcript_fingerprint(messages: &[UiMessage], width: usize, app: &App) -> u6
 }
 
 /// Fingerprint of everything one message's render reads: position, expansion,
-/// theme, role, body text, and every tool/diff field. A mismatch re-renders
-/// that message alone; a hit reuses the cached lines verbatim.
-fn msg_fingerprint(m: &UiMessage, idx: usize, width: usize, app: &App) -> u64 {
+/// theme, role, body text, live-streaming state, and every tool/diff field. A
+/// mismatch re-renders that message alone; a hit reuses the cached lines
+/// verbatim.
+fn msg_fingerprint(m: &UiMessage, idx: usize, width: usize, live: bool, app: &App) -> u64 {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
     let mut h = DefaultHasher::new();
     idx.hash(&mut h);
     width.hash(&mut h);
     app.theme.as_str().hash(&mut h);
-    app.expanded_tools.contains(&idx).hash(&mut h);
+    app.expanded_rows.contains(&idx).hash(&mut h);
+    live.hash(&mut h);
     std::mem::discriminant(&m.role).hash(&mut h);
     hash_content(&m.content, &mut h);
     m.pending.hash(&mut h);
@@ -193,7 +205,8 @@ fn msg_fingerprint(m: &UiMessage, idx: usize, width: usize, app: &App) -> u64 {
 
 /// Flat layout of the transcript without materializing it: `starts[i]` is the
 /// flat row of message `i`'s first line (`starts[len]` is `total`), and
-/// `tool_spans` carries the flat ranges of every tool block. Cached lines are
+/// `expandable_spans` carries the flat ranges of every expandable row (tool
+/// blocks and thinking rows). Cached lines are
 /// reused per message; only fingerprints that changed re-render.
 fn assemble_transcript(
     messages: &[UiMessage],
@@ -202,7 +215,7 @@ fn assemble_transcript(
     scratch: &mut Vec<MsgRender>,
 ) -> (Vec<usize>, Vec<(usize, usize, usize)>) {
     let mut starts = Vec::with_capacity(messages.len() + 1);
-    let mut tool_spans = Vec::new();
+    let mut expandable_spans = Vec::new();
     starts.push(0);
     // Structural changes (undo, clear, restore) shift or shrink positions —
     // a length mismatch invalidates every slot, same as a fingerprint miss.
@@ -210,7 +223,12 @@ fn assemble_transcript(
         scratch.clear();
     }
     for (idx, m) in messages.iter().enumerate() {
-        let fp = msg_fingerprint(m, idx, width, app);
+        // The live thinking row is the last message while the turn runs —
+        // it renders a moving tail instead of the collapsed head.
+        let live = m.role == UiRole::Thinking
+            && idx + 1 == messages.len()
+            && app.busy_since.is_some();
+        let fp = msg_fingerprint(m, idx, width, live, app);
         let hit = scratch
             .get(idx)
             .is_some_and(|c| c.fp == fp && !c.lines.is_empty());
@@ -218,7 +236,7 @@ fn assemble_transcript(
             scratch[idx].lines.len()
         } else {
             let mut rendered = Vec::new();
-            render_msg_lines(m, idx, width, app, &mut rendered);
+            render_msg_lines(m, idx, width, live, app, &mut rendered);
             if idx < scratch.len() {
                 scratch[idx] = MsgRender { fp, lines: rendered };
             } else {
@@ -228,13 +246,14 @@ fn assemble_transcript(
         };
         // Tool blocks carry their own trailing spacing; everything else gets
         // one blank separator line (uncached — layout stays identical).
-        let next = starts.last().unwrap() + rendered_len + usize::from(!m.is_tool_block());
-        if m.is_tool_block() {
-            tool_spans.push((next - rendered_len, next, idx));
+        let row_start = *starts.last().unwrap();
+        let row_end = row_start + rendered_len;
+        if m.is_tool_block() || m.role == UiRole::Thinking {
+            expandable_spans.push((row_start, row_end, idx));
         }
-        starts.push(next);
+        starts.push(row_end + usize::from(!m.is_tool_block()));
     }
-    (starts, tool_spans)
+    (starts, expandable_spans)
 }
 
 /// The visible window copied out of the per-message cache — O(visible),
@@ -291,17 +310,28 @@ fn render_flat(messages: &[UiMessage], width: usize, app: &App) -> Vec<Line<'sta
         per_msg: scratch,
         starts,
         total,
-        tool_spans: spans,
+        expandable_spans: spans,
     };
     copy_visible(&cache, 0, total)
 }
 
 /// One message's rendered lines (the trailing blank separator is pushed by
 /// the caller and is not cached).
-fn render_msg_lines(m: &UiMessage, idx: usize, width: usize, app: &App, out: &mut Vec<Line<'static>>) {
+fn render_msg_lines(
+    m: &UiMessage,
+    idx: usize,
+    width: usize,
+    live: bool,
+    app: &App,
+    out: &mut Vec<Line<'static>>,
+) {
     if m.is_tool_block() {
         let tc = m.tool_call.as_ref().expect("tool_call when is_tool_block");
         render_tool_block(out, idx, m, tc, width, app);
+        return;
+    }
+    if m.role == UiRole::Thinking {
+        render_thinking_row(out, idx, m, width, live, app);
         return;
     }
     if m.role == UiRole::Tool && m.content.starts_with("→") {
@@ -318,7 +348,6 @@ fn render_msg_lines(m: &UiMessage, idx: usize, width: usize, app: &App, out: &mu
     let (label, label_style) = theme::role_tag(m.role);
     let body_style = match m.role {
         UiRole::Tool => theme::body_muted(),
-        UiRole::Thinking => theme::body_muted().add_modifier(Modifier::ITALIC),
         UiRole::Error => theme::error(),
         _ => theme::body(),
     };
@@ -326,7 +355,82 @@ fn render_msg_lines(m: &UiMessage, idx: usize, width: usize, app: &App, out: &mu
     out.extend(render_message_body(&m.content, width, body_style));
 }
 
-fn pick_visible_tool(
+/// `[think]` rows render compact — reasoning text is the most verbose thing
+/// a reasoning model emits, and an uncapped italic block floods the
+/// transcript while it streams:
+///
+/// - **live** (busy, last row, not expanded): the newest ~`THINKING_TAIL_BYTES`
+///   bytes only, under an exact `⋯ +N chars` marker — the tail rolls with the
+///   stream, the per-frame render stays O(capped), and the marker carries the
+///   volume fact the status bar can't (its counter tracks the assistant
+///   message, which is still empty during a reasoning phase).
+/// - **collapsed** (default once the stream moves on): a head excerpt plus a
+///   `⋯ +N chars — click or Ctrl+O to expand` hint.
+/// - **expanded** (click / Ctrl+O — the same hit-span mechanism as tool
+///   blocks): the full text.
+///
+/// Only the RENDER is bounded: the full text always lives in `ui_history`
+/// (session save, `/export`, ACP thought chunks are unaffected).
+fn render_thinking_row(
+    out: &mut Vec<Line<'static>>,
+    idx: usize,
+    m: &UiMessage,
+    width: usize,
+    live: bool,
+    app: &App,
+) {
+    let (label, label_style) = theme::role_tag(UiRole::Thinking);
+    let body_style = theme::body_muted().add_modifier(Modifier::ITALIC);
+    out.push(Line::from(vec![Span::styled(
+        format!("[{label}]"),
+        label_style,
+    )]));
+    if app.expanded_rows.contains(&idx) {
+        out.extend(render_message_body(&m.content, width, body_style));
+        return;
+    }
+    if live {
+        let tail = tail_slice(&m.content, THINKING_TAIL_BYTES);
+        let hidden = m.content.chars().count() - tail.chars().count();
+        if hidden > 0 {
+            out.push(Line::from(Span::styled(
+                format!("⋯ +{hidden} chars"),
+                theme::body_muted(),
+            )));
+        }
+        out.extend(render_message_body(tail, width, body_style));
+        return;
+    }
+    let chars = m.content.chars().count();
+    if chars <= THINKING_COLLAPSED_CHARS {
+        out.extend(render_message_body(&m.content, width, body_style));
+        return;
+    }
+    let head: String = m.content.chars().take(THINKING_COLLAPSED_CHARS).collect();
+    out.extend(render_message_body(&head, width, body_style));
+    out.push(Line::from(Span::styled(
+        format!(
+            "⋯ +{} chars — click or Ctrl+O to expand",
+            chars - THINKING_COLLAPSED_CHARS
+        ),
+        theme::body_muted(),
+    )));
+}
+
+/// Last `cap_bytes` of `s`, snapped forward to a char boundary — O(cap),
+/// never O(content) (a live tail must not get slower as reasoning grows).
+fn tail_slice(s: &str, cap_bytes: usize) -> &str {
+    if s.len() <= cap_bytes {
+        return s;
+    }
+    let mut start = s.len() - cap_bytes;
+    while start < s.len() && !s.is_char_boundary(start) {
+        start += 1;
+    }
+    &s[start..]
+}
+
+fn pick_visible_expandable(
     spans: &[(usize, usize, usize)],
     total_lines: usize,
     viewport: usize,
@@ -352,7 +456,7 @@ fn render_tool_block(
     width: usize,
     app: &App,
 ) {
-    let expanded = app.expanded_tools.contains(&idx);
+    let expanded = app.expanded_rows.contains(&idx);
     let marker = if m.pending {
         "◌"
     } else if expanded {
@@ -750,11 +854,11 @@ mod tests {
 
     #[test]
     fn line_hit_maps_to_tool_message() {
-        use crate::tui::app::tool_msg_index_at_line;
+        use crate::tui::app::expandable_msg_at_line;
         let spans = vec![(10, 20, 3), (30, 45, 7)];
-        assert_eq!(tool_msg_index_at_line(12, &spans), Some(3));
-        assert_eq!(tool_msg_index_at_line(9, &spans), None);
-        assert_eq!(tool_msg_index_at_line(30, &spans), Some(7));
+        assert_eq!(expandable_msg_at_line(12, &spans), Some(3));
+        assert_eq!(expandable_msg_at_line(9, &spans), None);
+        assert_eq!(expandable_msg_at_line(30, &spans), Some(7));
     }
 
     #[test]
@@ -766,6 +870,7 @@ mod tests {
         let msgs = vec![
             UiMessage::with_role(UiRole::User, "run the checks"),
             UiMessage::tool_result("run_command", r#"{"command":"cargo test"}"#, "ok", None),
+            UiMessage::with_role(UiRole::Thinking, "weigh the options".repeat(40)),
             UiMessage::with_role(UiRole::Assistant, "All green.\n\nDone."),
             UiMessage::with_role(UiRole::System, "note"),
             UiMessage::with_role(UiRole::Error, "boom"),
@@ -775,13 +880,13 @@ mod tests {
         let (starts, spans) = assemble_transcript(&msgs, 80, &app, &mut scratch);
         let total = starts.last().copied().unwrap_or(0);
         assert_eq!(flat.len(), total, "starts encoding must match flat layout");
-        assert_eq!(spans.len(), 1, "one tool block");
+        assert_eq!(spans.len(), 2, "tool block + thinking row");
         let cache = TranscriptCache {
             key: 0,
             per_msg: scratch,
             starts,
             total,
-            tool_spans: spans,
+            expandable_spans: spans,
         };
         for start in 0..total {
             for end in start + 1..=total {
@@ -789,6 +894,123 @@ mod tests {
                 assert_eq!(win, flat[start..end], "window {start}..{end}");
             }
         }
+    }
+
+    #[test]
+    fn long_thinking_collapses_to_head_with_expand_hint() {
+        let app = App::new(crate::config::AppConfig::test());
+        let long = format!("{}THE-END", "word ".repeat(80)); // 405 chars
+        let lines = render_flat(&[UiMessage::with_role(UiRole::Thinking, long)], 80, &app);
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect();
+        assert!(flat.contains("word word"), "head excerpt: {flat}");
+        assert!(!flat.contains("THE-END"), "tail must be hidden: {flat}");
+        assert!(flat.contains("⋯ +"), "hidden-char marker: {flat}");
+        assert!(flat.contains("Ctrl+O to expand"), "expand hint: {flat}");
+    }
+
+    #[test]
+    fn short_thinking_renders_in_full_without_hint() {
+        let app = App::new(crate::config::AppConfig::test());
+        let lines = render_flat(
+            &[UiMessage::with_role(UiRole::Thinking, "short thought")],
+            80,
+            &app,
+        );
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect();
+        assert!(flat.contains("short thought"));
+        assert!(!flat.contains("⋯"), "no marker for short reasoning: {flat}");
+    }
+
+    #[test]
+    fn live_thinking_shows_tail_and_marker_then_collapses_when_not_last() {
+        let long = format!("{}THE-END", "word ".repeat(80));
+        let mut app = App::new(crate::config::AppConfig::test());
+        app.busy_since = Some(std::time::Instant::now());
+
+        // Live: busy + thinking is the last row → tail view.
+        let lines = render_flat(
+            &[UiMessage::with_role(UiRole::Thinking, long.clone())],
+            80,
+            &app,
+        );
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect();
+        assert!(flat.contains("THE-END"), "newest text visible: {flat}");
+        assert!(flat.contains("⋯ +"), "hidden-volume marker: {flat}");
+        assert!(!flat.contains("Ctrl+O to expand"), "no hint while live: {flat}");
+
+        // Stream moved on (assistant row appended): collapsed head again.
+        let msgs = vec![
+            UiMessage::with_role(UiRole::Thinking, long.clone()),
+            UiMessage::with_role(UiRole::Assistant, "answer"),
+        ];
+        let lines = render_flat(&msgs, 80, &app);
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect();
+        assert!(!flat.contains("THE-END"), "collapsed once not last: {flat}");
+
+        // Turn over (idle): collapsed even as the last row.
+        let app_idle = App::new(crate::config::AppConfig::test());
+        let lines = render_flat(&[UiMessage::with_role(UiRole::Thinking, long)], 80, &app_idle);
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect();
+        assert!(!flat.contains("THE-END"), "collapsed once idle: {flat}");
+    }
+
+    #[test]
+    fn expanded_thinking_renders_full_text() {
+        let mut app = App::new(crate::config::AppConfig::test());
+        app.expanded_rows.insert(0);
+        let long = format!("{}THE-END", "word ".repeat(80));
+        let lines = render_flat(&[UiMessage::with_role(UiRole::Thinking, long)], 80, &app);
+        let flat: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+            .collect();
+        assert!(flat.contains("word word"));
+        assert!(flat.contains("THE-END"), "full text when expanded: {flat}");
+        assert!(!flat.contains("⋯"), "no markers when expanded: {flat}");
+    }
+
+    #[test]
+    fn thinking_rows_join_the_expand_hit_spans() {
+        let app = App::new(crate::config::AppConfig::test());
+        let msgs = vec![
+            UiMessage::with_role(UiRole::User, "go"),
+            UiMessage::with_role(UiRole::Thinking, "ponder".repeat(80)),
+            UiMessage::tool_result("read_file", "{}", "ok", None),
+        ];
+        let mut scratch = Vec::new();
+        let (_, spans) = assemble_transcript(&msgs, 80, &app, &mut scratch);
+        let thinking = spans.iter().any(|&(_, _, i)| i == 1);
+        let tool = spans.iter().any(|&(_, _, i)| i == 2);
+        assert!(thinking && tool, "both expandable kinds in spans: {spans:?}");
+    }
+
+    #[test]
+    fn busy_flip_invalidates_the_outer_fingerprint() {
+        // Tail view ↔ collapsed must re-render even with identical content.
+        let msgs = || vec![UiMessage::with_role(UiRole::Thinking, "deep thought")];
+        let app = App::new(crate::config::AppConfig::test());
+        let mut busy = App::new(crate::config::AppConfig::test());
+        busy.busy_since = Some(std::time::Instant::now());
+        assert_ne!(
+            transcript_fingerprint(&msgs(), 80, &app),
+            transcript_fingerprint(&msgs(), 80, &busy),
+            "busy flip must rebuild"
+        );
     }
 
     #[test]
@@ -820,7 +1042,7 @@ mod tests {
         edited[0].content = "hello2".into();
         assert_ne!(base, transcript_fingerprint(&edited, 80, &app), "edit");
         let mut expanded = App::new(crate::config::AppConfig::test());
-        expanded.expanded_tools.insert(3);
+        expanded.expanded_rows.insert(3);
         assert_ne!(
             base,
             transcript_fingerprint(&msgs(), 80, &expanded),
@@ -992,7 +1214,7 @@ mod stream_frame_bench {
         let warm_assemble = t.elapsed() / 50;
         let (starts, spans) = assemble_transcript(&msgs, W, &app, &mut scratch);
         let total = starts.last().copied().unwrap_or(0);
-        let cache = TranscriptCache { key: 0, per_msg: scratch, starts, total, tool_spans: spans };
+        let cache = TranscriptCache { key: 0, per_msg: scratch, starts, total, expandable_spans: spans };
         let t = Instant::now();
         for _ in 0..50 {
             let visible = copy_visible(&cache, total.saturating_sub(30), total);

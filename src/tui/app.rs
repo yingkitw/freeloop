@@ -29,7 +29,7 @@ pub struct TranscriptCache {
     pub per_msg: Vec<MsgRender>,
     pub starts: Vec<usize>,
     pub total: usize,
-    pub tool_spans: Vec<(usize, usize, usize)>,
+    pub expandable_spans: Vec<(usize, usize, usize)>,
 }
 use tokio::sync::Mutex;
 
@@ -115,9 +115,9 @@ pub struct App {
     pub composer: Composer,
     pub busy_since: Option<Instant>,
     /// Indices in the UI transcript with expanded tool-call detail.
-    pub expanded_tools: HashSet<usize>,
+    pub expanded_rows: HashSet<usize>,
     /// Tool message index closest to the bottom of the visible transcript (for `o`).
-    pub focus_tool_msg_idx: Option<usize>,
+    pub focus_expandable_idx: Option<usize>,
     /// Last rendered transcript widget area (for mouse hit-testing).
     pub transcript_rect: Rect,
     /// First visible line index in the full transcript layout.
@@ -127,7 +127,7 @@ pub struct App {
     /// each message; a hit skips the whole markdown/syntect rebuild.
     pub transcript_cache: Option<TranscriptCache>,
     /// `(first_line, last_line_exclusive, ui_message_index)` per tool block.
-    pub tool_hit_spans: Vec<(usize, usize, usize)>,
+    pub expand_hit_spans: Vec<(usize, usize, usize)>,
     pub pending_approval: Option<CommandApproval>,
     pub pending_write_approval: Option<WriteApproval>,
     /// Pending `ask_user` — Enter sends the reply, Esc declines.
@@ -172,12 +172,12 @@ impl App {
             pin_bottom: true,
             composer: Composer::default(),
             busy_since: None,
-            expanded_tools: HashSet::new(),
-            focus_tool_msg_idx: None,
+            expanded_rows: HashSet::new(),
+            focus_expandable_idx: None,
             transcript_rect: Rect::default(),
             transcript_visible_start: 0,
             transcript_cache: None,
-            tool_hit_spans: Vec::new(),
+            expand_hit_spans: Vec::new(),
             pending_approval: None,
             pending_write_approval: None,
             pending_ask: None,
@@ -275,19 +275,19 @@ impl App {
             return None;
         }
         let abs_line = self.transcript_visible_start + usize::from(inner_y);
-        tool_msg_index_at_line(abs_line, &self.tool_hit_spans)
+        expandable_msg_at_line(abs_line, &self.expand_hit_spans)
     }
 
-    pub fn toggle_tool_expand(&mut self, msg_idx: usize) {
-        if self.expanded_tools.contains(&msg_idx) {
-            self.expanded_tools.remove(&msg_idx);
+    pub fn toggle_row_expand(&mut self, msg_idx: usize) {
+        if self.expanded_rows.contains(&msg_idx) {
+            self.expanded_rows.remove(&msg_idx);
         } else {
-            self.expanded_tools.insert(msg_idx);
+            self.expanded_rows.insert(msg_idx);
         }
     }
 
-    pub fn clear_tool_expansion(&mut self) {
-        self.expanded_tools.clear();
+    pub fn clear_row_expansion(&mut self) {
+        self.expanded_rows.clear();
     }
 
     pub fn busy_spinner(&self) -> &'static str {
@@ -434,7 +434,7 @@ impl App {
     }
 }
 
-pub fn tool_msg_index_at_line(
+pub fn expandable_msg_at_line(
     abs_line: usize,
     spans: &[(usize, usize, usize)],
 ) -> Option<usize> {
