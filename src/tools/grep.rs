@@ -13,6 +13,11 @@ use super::walk;
 const DEFAULT_MAX_MATCHES: usize = 80;
 const MAX_MATCHES_CAP: usize = 200;
 const MAX_READ_BYTES: usize = 256 * 1024;
+/// Page cap per file (alexlayton/harness `fff-search` semantics): one dense
+/// file cannot hide the rest of the results. Suppressed lines still count
+/// toward the paging cursor, so `offset` (or scoping `path=` to the file)
+/// reaches them — nothing is unreachable, dense files just page 10 at a time.
+const MAX_PER_FILE: usize = 10;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct GrepArgs {
@@ -22,6 +27,10 @@ pub struct GrepArgs {
     pub case_insensitive: bool,
     #[serde(default)]
     pub max_matches: Option<usize>,
+    /// Paging cursor: skip the first N matches in the deterministic walk /
+    /// rg output order. A page that stops early prints the next offset.
+    #[serde(default)]
+    pub offset: Option<usize>,
 }
 
 pub fn grep(workdir: &Path, args: GrepArgs, roots: &[std::path::PathBuf]) -> Result<String> {
@@ -54,7 +63,8 @@ fn grep_with_ripgrep(
         .max_matches
         .unwrap_or(DEFAULT_MAX_MATCHES)
         .min(MAX_MATCHES_CAP);
-    try_ripgrep(&root, pattern, max_matches, args.case_insensitive)
+    let offset = args.offset.unwrap_or(0);
+    try_ripgrep(&root, pattern, max_matches, offset, args.case_insensitive)
 }
 
 /// The no-ripgrep fallback, extracted so tests can exercise it directly
@@ -75,6 +85,7 @@ fn grep_fallback(workdir: &Path, args: GrepArgs, roots: &[std::path::PathBuf]) -
         .max_matches
         .unwrap_or(DEFAULT_MAX_MATCHES)
         .min(MAX_MATCHES_CAP);
+    let offset = args.offset.unwrap_or(0);
     let needle = if args.case_insensitive {
         pattern.to_ascii_lowercase()
     } else {
@@ -86,10 +97,13 @@ fn grep_fallback(workdir: &Path, args: GrepArgs, roots: &[std::path::PathBuf]) -
     // must not drop their own children.
     walk::collect_files(&root, &root, &mut files)?;
 
+    // Collect one full page beyond the cursor: `offset` matches to skip,
+    // then `max_matches` more (the per-file cap applies to that window).
+    let collect_cap = offset.saturating_add(max_matches);
     let mut hits: Vec<String> = Vec::new();
     let mut files_scanned = 0usize;
     for path in files {
-        if hits.len() >= max_matches {
+        if hits.len() >= collect_cap {
             break;
         }
         files_scanned += 1;
@@ -98,7 +112,7 @@ fn grep_fallback(workdir: &Path, args: GrepArgs, roots: &[std::path::PathBuf]) -
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        scan_file(&rel, &path, &needle, args.case_insensitive, &mut hits, max_matches);
+        scan_file(&rel, &path, &needle, args.case_insensitive, &mut hits, collect_cap);
     }
 
     if hits.is_empty() {
@@ -107,21 +121,118 @@ fn grep_fallback(workdir: &Path, args: GrepArgs, roots: &[std::path::PathBuf]) -
             display_root(&root, workdir)
         ));
     }
-    let mut out = hits.join("\n");
-    if hits.len() >= max_matches {
-        out.push_str(&format!("\n\n[truncated at {max_matches} matches]"));
+    let page = page_window(&hits, offset, max_matches);
+    if page.shown.is_empty() {
+        return Ok(format!(
+            "no matches at offset {offset} ({} matches collected)",
+            hits.len()
+        ));
     }
-    out.push_str(&format!(
-        "\n\n({} matches in {files_scanned} files)",
-        hits.len()
-    ));
+    // A filled budget means the scan stopped early — more matches may exist
+    // beyond what was collected, so the next-offset hint stays honest.
+    let more_unknown = hits.len() >= collect_cap;
+    let mut out = page.shown.join("\n");
+    page_tail(
+        &mut out,
+        &page,
+        more_unknown,
+        &format!(", {files_scanned} files scanned"),
+    );
     Ok(out)
+}
+
+/// One page of results, shared by both engines.
+struct Page<'a> {
+    /// Match lines actually displayed (after the per-file cap).
+    shown: Vec<&'a str>,
+    /// `[+N more …]` notes, one per capped file, in first-hit order.
+    per_file_notes: Vec<String>,
+    /// First raw match index of the window (`== offset` when in range).
+    start: usize,
+    /// Raw window end — the offset the next page starts at.
+    end: usize,
+    /// Total matches the engine collected.
+    collected: usize,
+}
+
+/// Window semantics: the raw window is `[offset, offset+max)`, at most
+/// `MAX_PER_FILE` lines per file are shown within the window, and
+/// suppressed lines still advance the cursor — the next page starts after
+/// the raw window, so capped lines are reached by paging, never lost.
+fn page_window(hits: &[String], offset: usize, max: usize) -> Page<'_> {
+    let start = offset.min(hits.len());
+    let end = (start + max).min(hits.len());
+    let window = &hits[start..end];
+    let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for line in window {
+        *counts.entry(file_of(line)).or_insert(0) += 1;
+    }
+    let mut emitted: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let mut shown = Vec::new();
+    let mut per_file_notes = Vec::new();
+    for line in window {
+        let f = file_of(line);
+        let e = emitted.entry(f).or_insert(0);
+        if *e < MAX_PER_FILE {
+            *e += 1;
+            shown.push(line.as_str());
+            if *e == MAX_PER_FILE
+                && counts
+                    .get(f)
+                    .is_some_and(|total| *total > MAX_PER_FILE)
+            {
+                per_file_notes.push(format!(
+                    "{f}: [+{} more matches from this file in this page]",
+                    counts[f] - MAX_PER_FILE
+                ));
+            }
+        }
+    }
+    Page {
+        shown,
+        per_file_notes,
+        start,
+        end,
+        collected: hits.len(),
+    }
+}
+
+/// The file prefix of a `path:line:…` match line — groups rg's absolute and
+/// the fallback's relative paths uniformly. Unix paths carry no `:`; a path
+/// containing one merely mis-groups the per-file cap, it never alters a
+/// match line.
+fn file_of(line: &str) -> &str {
+    line.split(':').next().unwrap_or("")
+}
+
+/// Append the page tail to `body`: per-file notes, the next-offset hint
+/// (when more matches exist or may exist), and the footer. Appended after
+/// the rg byte cap on purpose — the hint and footer are the actionable
+/// tail and must survive a truncated body.
+fn page_tail(body: &mut String, page: &Page, more_unknown: bool, engine: &str) {
+    for note in &page.per_file_notes {
+        body.push_str(&format!("\n{note}"));
+    }
+    if page.end < page.collected || more_unknown {
+        body.push_str(&format!(
+            "\n\n[more matches — call again with offset={}]",
+            page.end
+        ));
+    }
+    body.push_str(&format!(
+        "\n\n({} shown of {} matches, offset {}{})",
+        page.shown.len(),
+        page.collected,
+        page.start,
+        engine
+    ));
 }
 
 fn try_ripgrep(
     root: &Path,
     pattern: &str,
     max_matches: usize,
+    offset: usize,
     case_insensitive: bool,
 ) -> Result<Option<String>> {
     if !have_rg() {
@@ -165,41 +276,41 @@ fn try_ripgrep(
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     };
-    let (raw, _) = out_rd.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
+    let (raw, byte_capped) = out_rd
+        .map(|h| h.join().unwrap_or_default())
+        .unwrap_or_default();
     let code = status.code();
     if !status.success() && !matches!(code, Some(0) | Some(1)) {
         return Ok(None);
     }
     let raw = String::from_utf8_lossy(&raw).into_owned();
-    let line_count = raw.lines().count();
-    if line_count == 0 {
+    let hits: Vec<String> = raw.lines().map(str::to_owned).collect();
+    if hits.is_empty() {
         return Ok(Some(format!(
             "no matches for `{pattern}` under {} (ripgrep)",
             root.display()
         )));
     }
-    let truncated = line_count > max_matches;
-    let mut s = if truncated {
-        let mut joined = raw
-            .lines()
-            .take(max_matches)
-            .collect::<Vec<_>>()
-            .join("\n");
-        joined.push_str(&format!("\n\n[truncated at {max_matches} matches]"));
-        joined
-    } else {
-        raw
-    };
+    let page = page_window(&hits, offset, max_matches);
+    if page.shown.is_empty() {
+        return Ok(Some(format!(
+            "no matches at offset {offset} ({} lines collected{})",
+            hits.len(),
+            if byte_capped {
+                " — output was byte-capped; narrow the pattern"
+            } else {
+                ""
+            }
+        )));
+    }
+    let mut s = page.shown.join("\n");
     if s.len() > MAX_SHELL_STREAM_BYTES {
         s = format!(
             "{}\n\n[output truncated]",
             crate::tools::truncate_bytes(&s, MAX_SHELL_STREAM_BYTES)
         );
     }
-    s.push_str(&format!(
-        "\n\n({} matches, ripgrep)",
-        line_count.min(max_matches)
-    ));
+    page_tail(&mut s, &page, byte_capped, ", ripgrep");
     Ok(Some(s))
 }
 
@@ -300,6 +411,7 @@ mod tests {
                 path: None,
                 case_insensitive: false,
                 max_matches: None,
+                offset: None,
             },
             &[],
         )
@@ -321,6 +433,7 @@ mod tests {
             path: None,
             case_insensitive: false,
             max_matches: None,
+            offset: None,
         }
     }
 
@@ -360,9 +473,9 @@ mod tests {
         fs::write(dir.join("b.md"), "nothing\n").unwrap();
         let out = grep_fallback(&dir, args("NEEDLE"), &[]).unwrap();
         assert!(out.contains("src/a.rs:1:7:alpha NEEDLE one"), "{out}");
-        assert!(out.contains("1 matches in"), "{out}");
+        assert!(out.contains("1 shown of 1 matches"), "{out}");
 
-        // max_matches truncation + the per-line cap marker.
+        // max_matches truncation + the next-offset paging hint.
         fs::write(
             dir.join("many.txt"),
             "NEEDLE\nNEEDLE\nNEEDLE\nNEEDLE\n",
@@ -377,7 +490,8 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert!(out.contains("[truncated at 2 matches]"), "{out}");
+        assert!(out.contains("[more matches — call again with offset=2]"), "{out}");
+        assert!(out.contains("2 shown of 2 matches"), "{out}");
     }
 
     #[test]
@@ -440,7 +554,7 @@ mod tests {
     }
 
     #[test]
-    fn max_matches_marks_truncation() {
+    fn max_matches_hint_points_at_next_offset() {
         let dir = tmp("cap");
         let body = (0..50).map(|i| format!("hit {i}")).collect::<Vec<_>>().join("\n");
         fs::write(dir.join("big.txt"), body).unwrap();
@@ -453,7 +567,103 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert!(out.contains("[truncated at 3 matches]"), "out = {out}");
+        // The page stops early and names the exact cursor to resume at
+        // (harness fff-search: "the footer's offset=N resumes exactly after it").
+        assert!(out.contains("[more matches — call again with offset=3]"), "out = {out}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn page_window_advances_cursor_past_suppressed_lines() {
+        // The algebra pin: a dense file contributes 10 shown lines but its
+        // suppressed lines still advance the raw cursor — the next page
+        // starts after the RAW window, never after the shown count.
+        let hits: Vec<String> = (1..=15)
+            .map(|i| format!("a.rs:{i}:1:NEEDLE"))
+            .chain((1..=5).map(|i| format!("b.txt:{i}:1:NEEDLE")))
+            .collect();
+        let page = page_window(&hits, 0, 20);
+        assert_eq!(page.shown.len(), 15); // 10 from a.rs + 5 from b.txt
+        assert_eq!(page.end, 20); // raw window, not the 15 shown
+        assert_eq!(page.per_file_notes.len(), 1);
+        assert!(page.per_file_notes[0].contains("[+5 more matches from this file in this page]"));
+        // Page 2 resumes at the raw end and reveals a.rs's suppressed lines.
+        let page2 = page_window(&hits, 20, 20);
+        assert!(page2.shown.is_empty()); // only 20 raw matches exist
+        assert_eq!(page2.start, 20);
+    }
+
+    #[test]
+    fn dense_file_is_capped_per_file_without_hiding_the_rest() {
+        // fff-search semantics: at most MAX_PER_FILE lines from one file per
+        // page, so a dense file cannot fill the whole page and hide b.txt.
+        let dir = tmp("per-file");
+        let dense = (1..=15).map(|i| format!("NEEDLE {i}")).collect::<Vec<_>>().join("\n");
+        fs::write(dir.join("dense.rs"), dense).unwrap();
+        fs::write(dir.join("b.txt"), "NEEDLE here\n").unwrap();
+        let out = grep_fallback(&dir, args("NEEDLE"), &[]).unwrap();
+        assert!(
+            out.contains("[+5 more matches from this file in this page]"),
+            "{out}"
+        );
+        // The other file's match still shows (the reason the cap exists).
+        assert!(out.contains("b.txt:1:1:NEEDLE here"), "{out}");
+        assert!(out.contains("11 shown of 16 matches"), "{out}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn offset_pages_through_a_dense_file() {
+        let dir = tmp("offset");
+        let body = (1..=25).map(|i| format!("NEEDLE {i}")).collect::<Vec<_>>().join("\n");
+        fs::write(dir.join("d.txt"), body).unwrap();
+        let page1 = grep_fallback(
+            &dir,
+            GrepArgs {
+                max_matches: Some(10),
+                offset: Some(10),
+                ..args("NEEDLE")
+            },
+            &[],
+        )
+        .unwrap();
+        // Lines 11-20 shown, none earlier, and the budget filled so the
+        // next cursor is named even though the total is unknown.
+        assert!(page1.contains("d.txt:11:1:NEEDLE 11"), "{page1}");
+        assert!(!page1.contains("d.txt:21:1:"), "{page1}");
+        assert!(page1.contains("[more matches — call again with offset=20]"), "{page1}");
+        assert!(page1.contains("10 shown of 20 matches, offset 10"), "{page1}");
+        let page2 = grep_fallback(
+            &dir,
+            GrepArgs {
+                max_matches: Some(10),
+                offset: Some(20),
+                ..args("NEEDLE")
+            },
+            &[],
+        )
+        .unwrap();
+        // Last page: file exhausted, no further hint.
+        assert!(page2.contains("d.txt:21:1:NEEDLE 21"), "{page2}");
+        assert!(!page2.contains("[more matches"), "{page2}");
+        assert!(page2.contains("5 shown of 25 matches, offset 20"), "{page2}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn offset_beyond_collected_says_so() {
+        let dir = tmp("offset-past");
+        fs::write(dir.join("a.txt"), "NEEDLE\nNEEDLE\nNEEDLE\n").unwrap();
+        let out = grep_fallback(
+            &dir,
+            GrepArgs {
+                offset: Some(100),
+                ..args("NEEDLE")
+            },
+            &[],
+        )
+        .unwrap();
+        assert!(out.contains("no matches at offset 100 (3 matches collected)"), "{out}");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -499,6 +709,7 @@ mod tests {
                 path: Some("../etc/passwd".into()),
                 case_insensitive: false,
                 max_matches: None,
+                offset: None,
             },
             &[],
         );

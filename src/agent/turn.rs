@@ -1225,8 +1225,14 @@ mod model_tests {
     }
 
     /// Workdir fixture with a nested rules tree + a real file to touch.
-    fn nested_rules_workdir() -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("freeloop-rules-turn-{}", std::process::id()));
+    /// One dir per test: the tests run in parallel and a shared `remove_dir_all`
+    /// teardown deletes another test's fixture mid-run (the editor-test flake
+    /// class in MEMORY) — a unique tag makes each test own its dir.
+    fn nested_rules_workdir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "freeloop-rules-turn-{tag}-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("packages/web/src")).unwrap();
         std::fs::write(dir.join("packages/web/AGENTS.md"), "web: run pnpm test").unwrap();
@@ -1236,7 +1242,7 @@ mod model_tests {
 
     #[test]
     fn nested_rules_ride_api_copy_only_and_dedup() {
-        let dir = nested_rules_workdir();
+        let dir = nested_rules_workdir("api-copy");
         let mut a = Agent::new(
             MockModel::text("m", "hi"),
             Arc::from(dir.as_path()),
@@ -1266,7 +1272,7 @@ mod model_tests {
 
     #[test]
     fn nested_rules_follow_multi_edit_patch_paths() {
-        let dir = nested_rules_workdir();
+        let dir = nested_rules_workdir("multi-edit");
         let mut a = Agent::new(
             MockModel::text("m", "hi"),
             Arc::from(dir.as_path()),
@@ -1282,7 +1288,7 @@ mod model_tests {
 
     #[test]
     fn nested_rules_skip_non_file_tools_and_unresolved_paths() {
-        let dir = nested_rules_workdir();
+        let dir = nested_rules_workdir("skip");
         let mut a = Agent::new(
             MockModel::text("m", "hi"),
             Arc::from(dir.as_path()),
@@ -1302,7 +1308,7 @@ mod model_tests {
 
     #[test]
     fn nested_rules_survive_session_restore_without_reinjecting() {
-        let dir = nested_rules_workdir();
+        let dir = nested_rules_workdir("restore");
         let mut a = Agent::new(
             MockModel::text("m", "hi"),
             Arc::from(dir.as_path()),

@@ -2,6 +2,8 @@
 
 ## Done
 
+- [x] **grep result paging — `offset` cursor + per-file page cap (2026-12-23, competitive intel round 13; alexlayton/harness fff-search semantics)**: a dense file could fill the whole 80-match page and hide every other file's results, and a truncated result was a dead end (`[truncated at N matches]` — the model's only recourse was to re-guess). Both engines now share one page contract (`page_window`/`page_tail` in `tools/grep.rs`): `offset` skips matches in the deterministic walk/rg order, `max_matches` bounds the **page** (collection runs to `offset + max_matches`), at most **10 matches per file per page** with a `[+N more matches from this file in this page]` note, and a page that stops early prints **`[more matches — call again with offset=N]`** — the cursor advances by the raw window length, so suppressed lines are reached by paging, never lost. Footer: `(S shown of C matches, offset O, …)`. Honesty fixes riding along: rg's previously-discarded `drain_stream` truncated flag now drives the more-unknown hint (byte-capped output admits more may exist), and an offset past the end answers `no matches at offset K (N collected)` instead of a bare no-matches. `offset` is `#[serde(default)]` (stored tool calls parse unchanged); the schema description teaches the model the paging protocol. Tests: 14 in `tools/grep` (5 new — per-file cap keeps the sparse file visible, offset pages through a dense file incl. last-page no-hint, offset-beyond-end, a `page_window` cursor-algebra unit pin, hint-names-next-offset; 2 rewritten to the new contract — the old truncation marker was the dead end this fixes). SPEC grep row + schema + MEMORY synced.
+
 - [x] **Esc stops the run from approval/ask modals (2026-12-22, user report: "allow esc to stop the session" — broken in the TUI)**: root-caused live with a pty repro (`script` + scripted SSE mock + request-count as the discriminator — streaming slow/fast drip and mid-`run_command` Esc all interrupted correctly; the only states that swallowed Esc were the three modal early-return branches in `handle_key`). The trap: while a shell `y/n` or write `y/n/a` prompt was up, **Esc denied one batch and the turn kept running** (a denial just re-prompts on the model's next attempt — an approval loop with no exit), and **Ctrl+C/Ctrl+Q were swallowed outright** — no key could stop the session, while the busy label promised "Esc or Ctrl+C stop". Fix (`tui/run/input.rs`): Esc and the interrupt chords now resolve the modal (`n`-style deny / declined answer) **and** trip the cancel token in all three modal states; `n` keeps plain deny-and-adapt; `ask_user` keeps decline reachable via Enter on an empty composer. Status hints say so (`y/n · Esc stops`); SPEC/README interrupt contracts synced. Tests: modal key tables extended with a stops/stays-clear cancel pin (kept the watch receiver alive — a dropped receiver makes `send` a no-op, the tokio watch trap), new `approval_interrupt_chords_stop_the_run` + `ask_esc_stops_but_enter_declines`, e2e `esc_at_approval_stops_the_turn` (deny+interrupt ⇒ turn ends Interrupted, mock sees exactly 1 request), live pty re-run: 1 request + "Turn interrupted" (was: 2 requests + turn completed). 723 lib tests green.
 
 - [x] **UX-fundamentals audit — busy phase honesty + hint/dot consistency (2026-12-21, user request: "audit with ux foundational")**: walked the TUI's main screen through the real journeys (arrive/stream/approve/error/interrupt/scroll) against the seven fundamentals with buffer-level verification. Fixed: **(feedback, High)** the busy phase lied during reasoning — `ThinkingDelta` → bare `Refresh` and `chars>0 → "streaming"` meant turn ≥2 showed `streaming · 500 chars` (the previous turn's count, never growing) for the whole reasoning phase and clobbered the ToolEnd-set `thinking…`; now `Agent::live_stream_phase()` derives `thinking…`/`streaming`/preserve-`None` from the last UI row under the lock the Refresh handler already takes, and the stale count is zeroed while thinking (the live `[think]` row's `⋯ +N chars` marker owns reasoning volume — one owner per fact). The transition-table pin had the clobber as a desired row — corrected in the same commit (a test pinning a bug is worse than no test). **(consistency, Medium)** status hint "click/Ctrl+O tool detail" lagged the row-generic mechanism → "expands detail", pinned buffer-level. **(consistency, Medium)** animated dots doubled the static phase ellipsis (`thinking…….`) → `busy_label` trims the `…` (animation owns it). Accepted: scroll offset in both title and status (deliberate, low harm). Sound: keyboard-only completeness, `/copy` excludes reasoning, bell, orientation. 797 tests green (4 new: phase table rows incl. reasoning + no-clobber, busy-label no-double-ellipsis, hint copy pin). SPEC busy row rewritten; MEMORY harvested.
@@ -871,3 +873,84 @@ resume · 4. Unconfigured diagnostics.
 **Tests**: `migrate_fresh_machine_prints_setup_steps_instead_of_dead_end`,
 `doctor_check_unconfigured_prints_setup_steps` (both isolated-HOME spawned
 binary), `interrupted_persists_the_session_for_resume`. 734 tests green.
+
+## Competitive intelligence round 13 (2026-12-23 — alexlayton/harness + DeepSeek Harness (dsh) deep-read)
+
+User-directed: "learn from other agent harness, include harness, dsh".
+Sources read in full: **alexlayton/harness** README + ARCHITECTURE.md +
+AGENTS.md + docs/configuration.md (Rust single-binary TUI/headless/ACP
+agent — the closest cousin species), **deepseek-ai/deepseek-harness**
+README + docs/architecture.md (the Cordis "everything is a plugin" harness,
+~299k★), plus its terminal-client ecosystem (dsh-code, dscode, codsh) for
+UX-level signals. Every "already covered" claim was grepped against source
+before writing it (round-9 lesson; receipts in MEMORY).
+
+| Project | Signal | Fit for freeloop |
+|---|---|---|
+| alexlayton/harness v0.14.x | 10-crate workspace; **no permission system at all** ("THE ILLUSION OF CHOICE" — tools run unconfirmed; `read` outside workspace allowed because "the shell was never a sandbox and rejecting the read only pushed the model to `cat` the same file"); headless **stdout purity** (answer on stdout, chatter on stderr behind `-v`); bash 120s / 2000-line / 50 KiB caps; Linux **cgroup-v2 private scope** so `setsid` descendants cannot survive cleanup; fff-search shared watched index with **per-file match caps + `offset` paging**; RTK external token-optimizer (opt-in, silent fallback); codemode (one Monty Python snippet calls tools as functions — MCP schemas stay out of every request); append-only JSONL sessions with sidecar lock + **lifetime lease** (two live agents cannot own one conversation); **empty response gets a bounded recovery request**; subagent per-child model (`[<provider>:]<model>` resolved in code, ambiguous fails with candidates); `harness worktree BRANCH` launch mode | **Grep paging: adopted this session** (Tier A, the one shipped item — see Done). Stdout purity: verified `exec` already conforms. cgroup scope, session lease, empty-response recovery, per-child model, worktree mode: backlog Tier B. The no-permission stance is recorded as the deliberate opposite of freeloop's approval+policy+sandbox bet (both honest; `/yolo` is our opt-out lane) |
+| DeepSeek Harness (dsh) | Cordis plugin tree — model adapter, tool registry, session log, and the agent loop itself are replaceable; profiles = ordered bundle layers; **session log is the source of model context ("Model-visible means logged. Every model request must be reconstructable from the log")**; versioned session generations with adjacent vN→vN+1 migrations, never rewritten; waterfall interception events (`agent/pre-step`, `tools/pre-execute`); capability seams (definition/provider/consumer — "one provider swap moves Bash, PTY, LSP to a remote sandbox"); turn "opens before its first input is claimed and closes once nothing is owed"; failed steps record missing tool results | Plugin economy = standing non-goal (round 9; single-binary charter). Durable-vs-live event taxonomy already implicit (session JSON vs `AgentEvent`). Failed-step recording = `close_orphaned_tool_calls` ✓ shipped. **"Model-visible means logged" is a pin-worthy invariant** — Tier B: reload a saved session, rebuild request N, assert byte-identical to the captured wire request |
+| dsh-code / dscode (dsh terminal clients) | **`/btw` side question** — read-only child session answers in a panel, never enters the main conversation; independent reviewer decides approvals from natural-language instruction; auto post-change review (diff to a separate read-only model before ending the turn); per-child effort; agent-to-agent session mailbox (list/read/send, queue/steer/defer); background host (TUI + runtime as separate processes; work survives closing a terminal) | **`/btw` via `spawn_agent` — Tier A candidate, next session**: every ingredient ships (read-only children stay in the real workdir, the `/model`-fetch background pattern, `[sys]` rendering); a command wrapper that answers a side question without polluting parent history. Auto-review/mailbox/background-host: token cost or architecture scale — non-goals |
+| (context: microsoft FreeHand, harn, orca-harness) | Model-owned context + a meter after every turn (ctx, tokens + cached share, cost, elapsed); 100-parallel tool-call fan-out; "the loop is sacred, everything around it is extensible" | Turn meter: `/context` + header gauge cover it. Parallel tool calls: freeloop executes a step's calls sequentially — a read-only concurrency class is real machinery (harness: "schedules tool calls by their declared concurrency class"); Tier C |
+
+### Tier A — shipped this session
+
+- ~~**grep `offset` paging + per-file page cap (10)**~~ — **shipped**
+  (see Done): one dense file can no longer hide the rest of a page, and
+  every truncated page names the exact cursor to resume at.
+
+### Tier B — backlog (lean, real gaps, not yet scheduled)
+
+- **`/btw <question>`** — read-only `spawn_agent` child answers a side
+  question; result lands as `[sys]` rows; parent history untouched. All
+  ingredients ship; it is a command-wrapper + UI wiring exercise.
+- **Empty-response bounded recovery** — empty content + no tool calls
+  currently ends the turn with `(empty response)` (`turn.rs:526`); harness
+  issues one bounded recovery request. Must be cancel-aware and count
+  toward the step budget.
+- **Session lifetime lease** — two freeloop TUIs in one workdir silently
+  interleave last-writer-wins saves (harness: sidecar lease prevents two
+  live agents diverging in-memory histories). Cheap guard: lockfile in the
+  session dir, warn on second instance.
+- **"Model-visible means logged" invariant pin** — the honest version of
+  dsh's reconstructability contract for a snapshot session format.
+- **spawn_agent per-child model** — children inherit the model layer only
+  (`approval.rs:251`); harness resolves `[<provider>:]<model>` in code
+  (family → newest id, ambiguous fails with candidates before any request).
+- **Linux cgroup-v2 scope for `run_command`** — the one documented hole in
+  the kill contract: a `setsid` descendant survives process-group kill;
+  harness's private writable cgroup scope + `cgroup.kill` reaches them.
+
+### Tier C — noted, likely never (charter)
+
+- RTK-style external command rewriter (opt-in, silent fallback — token
+  optimization as an optional external binary the user installs).
+- OSC 11 background-color → auto light/dark theme pick.
+- Session auto-title generation.
+- Main-session worktree launch mode — codebox sandbox + `/cd` cover the
+  child-isolation and scope cases.
+- Concurrency-class tool scheduling (parallel read-only calls in a step).
+- Monty-style in-process Python (`calculate` covers arithmetic). `outline`
+  tool — LSP `document_symbols` already ships.
+
+### Non-goals reaffirmed
+
+Cordis/plugin economy, web/desktop/SSH surfaces, background host + session
+bridge + agent-to-agent mailbox, subscription OAuth providers, self-update
+command (crates.io is the distributor), Python embedding, codemode/PTC
+(multi-tool composition needs an interpreter — `multi_edit` is the write
+batch case), permission auto-review by a model.
+
+## Scorecard (2026-12-23, rev 15 — intel round 13)
+
+| Dimension | Score | Evidence |
+|---|---:|---|
+| Correctness & coverage | 5 | 730 lib tests green + every integration suite green; grep paging pinned (cursor algebra, dense-file cap, last-page no-hint, offset-beyond-end). Push round completed the in-flight bare-fence batch (infer_lang toml-before-json + C-before-bash ordering, stale prompt test) and killed the nested-rules test flake (shared temp-dir fixture — one dir per test) |
+| Agent reliability | 5 | Grep truncation is now actionable (named cursor) instead of a dead end; both engines share one contract |
+| UX (TUI) | 5 | Unchanged |
+| Maintainability | 5 | One page contract (`page_window`/`page_tail`) shared by both engines; clippy zero across `--all-targets` (the two rust-1.96 drift warnings — text_width collapsible-if, nested_rules MutexGuard-across-await — fixed this round) |
+| Docs alignment | 5 | SPEC grep row + schema description + MEMORY/TODO updated same session; docs_sync green |
+| Footprint | 5 | No new deps; release size unchanged |
+| Token efficiency | 5 | Per-file cap bounds dense-file flood per page; offset paging avoids re-fetching page 1 |
+
+**Weakest next:** none at 5 — Tier B backlog above is the queue for the
+next user-directed or loop cycle.

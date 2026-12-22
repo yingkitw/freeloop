@@ -53,14 +53,15 @@ pub fn tool_schemas() -> Vec<serde_json::Value> {
             "type": "function",
             "function": {
                 "name": "grep",
-                "description": "Search for a literal string in UTF-8 text files under workdir (recursive). Uses ripgrep when on PATH. Returns path:line previews.",
+                "description": "Search for a literal string in UTF-8 text files under workdir (recursive). Uses ripgrep when on PATH. Returns path:line previews. Results are paged: at most 10 matches per file per page (dense files page 10 at a time — page with offset, or scope path to the file), and a truncated page prints the next offset to call again with.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "pattern": { "type": "string", "description": "Literal substring to find" },
                         "path": { "type": "string", "description": "Subdirectory under workdir; default '.'" },
                         "case_insensitive": { "type": "boolean" },
-                        "max_matches": { "type": "integer", "description": "Default 80, max 200" }
+                        "max_matches": { "type": "integer", "description": "Page size. Default 80, max 200" },
+                        "offset": { "type": "integer", "description": "Skip the first N matches — pass the next-offset value printed by the previous page" }
                     },
                     "required": ["pattern"]
                 }

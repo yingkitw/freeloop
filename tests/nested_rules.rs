@@ -44,22 +44,26 @@ async fn nested_rules_reach_the_wire_inside_the_tool_result() {
         .expect("turn completes");
     assert_eq!(reply, "done");
 
-    let reqs = reqs.lock().unwrap();
-    assert_eq!(reqs.len(), 2, "model turn + post-tool turn");
-    // Request 1 predates the file touch — no rules yet.
-    assert!(!reqs[0].contains("[rules:"), "no rules before the touch");
-    // Request 2 carries the tool result with both nested rule files,
-    // nearest first. The recorded body is raw JSON, so newlines are `\n`.
-    assert!(
-        reqs[1].contains("[rules: packages/web/AGENTS.md]\\nweb: run pnpm test"),
-        "nearest rules missing from the wire: {}",
-        reqs[1]
-    );
-    assert!(
-        reqs[1].contains("[rules: packages/AGENTS.md]\\nmono: pnpm workspaces"),
-        "parent rules missing from the wire: {}",
-        reqs[1]
-    );
+    // Scoped: the std MutexGuard must drop before the `agent.lock().await`
+    // below (clippy::await_holding_lock).
+    {
+        let reqs = reqs.lock().unwrap();
+        assert_eq!(reqs.len(), 2, "model turn + post-tool turn");
+        // Request 1 predates the file touch — no rules yet.
+        assert!(!reqs[0].contains("[rules:"), "no rules before the touch");
+        // Request 2 carries the tool result with both nested rule files,
+        // nearest first. The recorded body is raw JSON, so newlines are `\n`.
+        assert!(
+            reqs[1].contains("[rules: packages/web/AGENTS.md]\\nweb: run pnpm test"),
+            "nearest rules missing from the wire: {}",
+            reqs[1]
+        );
+        assert!(
+            reqs[1].contains("[rules: packages/AGENTS.md]\\nmono: pnpm workspaces"),
+            "parent rules missing from the wire: {}",
+            reqs[1]
+        );
+    }
     // The transcript copy stays the plain tool body — rules are API-only.
     for m in agent.lock().await.ui_messages() {
         assert!(!m.content.contains("[rules:"), "rules leaked into the UI copy: {}", m.content);

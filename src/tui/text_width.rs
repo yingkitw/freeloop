@@ -77,10 +77,10 @@ impl<'a> Iterator for WidthPieces<'a> {
             // A trailing ASCII base char may own a following combining mark —
             // give it back to the grapheme branch so the cluster stays whole
             // (this may leave nothing, e.g. cap 1 at "e" + U+0301).
-            if let Some(next) = rest[n..].chars().next() {
-                if starts_combining(next) {
-                    n -= rest[..n].chars().next_back().map_or(0, char::len_utf8);
-                }
+            if let Some(next) = rest[n..].chars().next()
+                && starts_combining(next)
+            {
+                n -= rest[..n].chars().next_back().map_or(0, char::len_utf8);
             }
             if n > 0 {
                 let (head, tail) = rest.split_at(n);
