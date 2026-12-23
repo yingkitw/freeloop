@@ -2,11 +2,11 @@
 
 Institutional knowledge for freeloop. Agents should **consult this file before starting work** and **append harvest notes after completing features** (see `AGENTS.md`).
 
-## API-twin landing pending reconciliation (2026-12-23)
+## API-twin landing, reconciled end-to-end (2026-12-23)
 
-- **Twin pair: local `2782a1a` == remote `5f247ca1fbe24b29880ac2b2a861b28929e47d2e`** — the `/btw` commit landed through the GitHub Git Data API on 2026-12-23 while `github.com:443` refused TCP connect (both plain and HTTP/1.1 pushes timed out; `api.github.com` answered). Tree `6de4c4a277bd150c71d1f2cf52b83cc53891f237` is **identical** on both sides (13 blobs, byte-exact); the commit SHA differs only because the API normalizes the +0800 committer to UTC.
-- **Reconciliation when `github.com:443` answers again** — `git fetch origin && git rev-parse 2782a1a^{tree} 5f247ca^{tree}` (must be identical) then `git rebase origin/main`: git recognizes the duplicate patch and **skips `2782a1a` automatically**; this commit and any follow-ups replay on top; `git push` fast-forwards. **Never force-push** — the remote history is correct.
-- Driver script kept at `/private/var/folders/nr/1z5zq4yj1cjgn45lr8fydpc00000gn/T/opencode/intel/api-push.sh` (temp — gone after reboot; the recipe is this section + the git-push-via-github-api skill: blobs → tree with `base_tree` → verify tree SHA == expected → commit with exact message/author/committer → `PATCH refs/heads/main force:false`; parent == remote-HEAD guard first).
+- **Twin pair landed AND reconciled same session**: local `2782a1a` == remote `5f247ca1fbe24b29880ac2b2a861b28929e47d2e` — the `/btw` commit went through the GitHub Git Data API while `github.com:443` refused TCP connect entirely (plain + HTTP/1.1 pushes both timed out at 75s; `api.github.com` answered in <1s). Tree `6de4c4a277bd150c71d1f2cf52b83cc53891f237` verified **identical** pre-ref-move (13 blobs, byte-exact); the commit SHA differed only because the API normalizes the +0800 committer to UTC.
+- **The rebase auto-skip is real and needs no cleanup**: on recovery `git fetch` + `git rebase origin/main` printed `skipped previously applied commit 2782a1a`, the follow-up commit replayed linearly (`3e26846`, the twin-pair record), and `git push` fast-forwarded. Zero conflicts, zero force, zero reset — the whole twin lifecycle was: land via API → record pair in MEMORY → fetch → rebase → push. The recipe is this section + the git-push-via-github-api skill (blobs → tree with `base_tree` → **verify tree SHA == expected or refuse** → commit with exact message/author/committer → `PATCH refs/heads/main force:false`, parent == remote-HEAD guard first; `jq -Rs` for blob content so trailing newlines survive).
+- Driver script: `/private/var/folders/nr/1z5zq4yj1cjgn45lr8fydpc00000gn/T/opencode/intel/api-push.sh` (temp — gone after reboot).
 
 ## /btw side-question child (2026-12-23)
 
