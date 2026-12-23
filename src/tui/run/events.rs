@@ -183,6 +183,20 @@ pub(crate) fn handle_agent_event(
             }
             true
         }
+        AgentEvent::BtwAnswered(result) => {
+            let mut g = agent.blocking_lock();
+            match result {
+                Ok((answer, stats)) => {
+                    // Fold the side question's spend into the session totals
+                    // (pi `appendUsage` parity) — the parent conversation
+                    // itself stays untouched, which is the whole point.
+                    g.token_stats.merge_subagent(&stats);
+                    g.push_system(format!("btw: {}", answer.trim()));
+                }
+                Err(e) => g.push_system(format!("btw failed: {e}")),
+            }
+            true
+        }
     }
 }
 
@@ -388,6 +402,54 @@ mod tests {
         assert_eq!(app.stream_chars, 5);
         assert_eq!(app.status, "streaming");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn btw_answered_pushes_sys_and_folds_usage() {
+        // Unique dir tag — the three sibling tests share one pid-keyed dir
+        // (harmless today because none reads the workdir mid-test, but the
+        // nested-rules flake class means new tests get their own).
+        let dir = std::env::temp_dir().join(format!("freeloop-events-btw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());
+        let inner = crate::agent::Agent::new(client, Arc::from(dir.as_path()), ShellPolicy::default());
+        let agent = Arc::new(Mutex::new(inner));
+        let mut app = test_app("ready");
+
+        let stats = crate::agent::TokenStats {
+            session_prompt: 110,
+            session_completion: 25,
+            ..Default::default()
+        };
+        assert!(handle_agent_event(
+            &agent,
+            &mut app,
+            AgentEvent::BtwAnswered(Ok(("cache is cold because nothing warmed it".into(), stats)))
+        ));
+        {
+            let g = agent.blocking_lock();
+            assert_eq!(g.token_stats.session_prompt, 110);
+            assert_eq!(g.token_stats.session_completion, 25);
+            assert_eq!(g.token_stats.last_prompt, 0, "a side question is not a parent step");
+            let notes: Vec<String> =
+                g.ui_messages().iter().map(|m| m.content.clone()).collect();
+            assert!(notes.iter().any(|s| s.contains("btw: cache is cold")), "{notes:?}");
+        }
+
+        assert!(handle_agent_event(
+            &agent,
+            &mut app,
+            AgentEvent::BtwAnswered(Err("provider down".into()))
+        ));
+        {
+            let g = agent.blocking_lock();
+            let notes: Vec<String> =
+                g.ui_messages().iter().map(|m| m.content.clone()).collect();
+            assert!(notes.iter().any(|s| s.contains("btw failed: provider down")), "{notes:?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

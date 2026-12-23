@@ -86,6 +86,7 @@
 | `/diff` | Replay this session's stored write diffs as expandable tool rows (`+N −M` totals per file; no filesystem reads) |
 | `/undo` | Restore files edited since your last message from `.freeloop/backups/` |
 | `/plan` | Toggle plan/read-only mode — write/exec tools denied; system prompt + status bar reflect it |
+| `/btw` [question] | Ask a side question in a read-only child agent (background turn on the current runtime) — the answer lands as a `[sys]` block and the child's token usage folds into the session totals; the question/answer never enter the main conversation. TUI-only; queued while busy like other slash commands |
 | `/fork` [`name`] | Checkpoint the session to `<hash>-<name>.json` (untouched by later auto-saves) |
 | `/resume` [`n`\|`name`] | List all session files newest-first, or restore one by number/name — cross-workdir resumes also `/cd` |
 | `/doctor` | Run local environment checks (config, tools, sandbox backend) into the transcript |

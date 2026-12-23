@@ -103,7 +103,7 @@ freeloop --provider kimi --base-url https://api.moonshot.cn/v1
 - `Ctrl+C` / `q` — quit (when idle); while busy these interrupt instead
 - `/` — slash commands (not sent to the model); `Tab` completes
 - `!cmd` — run a shell command locally (no model turn); output shows as a `[sys]` row. Allowlist bypassed (you typed it), deny list + `[sandbox]` still apply
-- `/help` — list commands (`/clear`, `/compact`, `/rewind`, `/branch`, `/undo`, `/diff`, `/export`, `/status`, `/model`, `/context`, `/reload`, `/trust`, `/quiet`, `/skills`, `/cd`, `/cwd`, `/todo`, `/memory`, `/editor`, `/doctor`, `/init`, `/quit`, …)
+- `/help` — list commands (`/clear`, `/compact`, `/rewind`, `/branch`, `/undo`, `/diff`, `/export`, `/status`, `/model`, `/context`, `/reload`, `/trust`, `/quiet`, `/skills`, `/cd`, `/cwd`, `/todo`, `/memory`, `/editor`, `/doctor`, `/init`, `/btw`, `/quit`, …)
 - `/cd <path>` — switch working directory mid-session (keeps the conversation); `/editor` — draft the prompt in `$EDITOR`; `/todo` — show the agent's task list
 - `/model` then **type part of a name** — the list filters live in the status bar; Enter picks the first match, a bare number picks exactly, non-matching text sends as a normal message
 - `.claude/commands/*.md` — project slash commands (`/name` sends the file body to the model, args appended)

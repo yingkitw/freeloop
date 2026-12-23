@@ -99,6 +99,10 @@ pub enum AgentEvent {
     /// background: summary text + its usage (attributed to session/turn
     /// totals), or the error that kept the mechanical digest.
     SummaryReady(Result<(String, Option<crate::chat::TokenUsage>), String>),
+    /// `/btw` side question finished in the background: the read-only
+    /// child's answer plus its token stats (folded into the session
+    /// totals), or the failure text. The main conversation is untouched.
+    BtwAnswered(Result<(String, crate::agent::TokenStats), String>),
 }
 
 pub struct App {

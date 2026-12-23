@@ -2,6 +2,8 @@
 
 ## Done
 
+- [x] **`/btw <question>` — read-only side-question child (2026-12-23, intel round 13 Tier A: dsh-code `/btw` parity, "next session" item shipped this session)**: ask a side question without the exchange ever entering the main conversation — a read-only child agent runs the question (`src/agent/btw.rs`: `side_question_child` mirrors the `spawn_agent` inheritance list — fallback client, weak/heal/format hooks, skills, MCP/LSP managers — always read-only, never codebox-sandboxed because a side question usually needs the parent's *uncommitted* state, session cwd resets so a child `cd` can't move the main shell), the answer lands as a `[sys]` block (`btw: <answer>`) and the child's token usage folds into the parent's session totals (pi `appendUsage` parity). The runner never locks the parent — construction happens synchronously in the slash handler (which already holds the agent), the turn runs on the background runtime (`/model`-fetch pattern), and usage rides the new `AgentEvent::BtwAnswered` exactly like `SummaryReady`, so it composes safely with a busy main turn. Guardrails: read-only gate denies writes (unavailable tools, not prompt wording), the cancel watch sender stays alive inside the spawned task (a dropped sender must never read as cancel), no plumbing (tests) answers honestly instead of queueing into the main conversation. TUI-only; queued while busy like every other slash command; the old `[truncated…]`-style dead ends don't apply — a failed child says `btw failed: <e>`. Tests: 6 new (child answers with parent history untouched — the system prompt is the only api row, `len()==1` not `is_empty()`, the construction-seed gotcha; write attempt denied with nothing on disk; bare `/btw` usage; no-runtime fallback; event-channel e2e with MockModel incl. `ui.len()==1`; event arm folds usage without touching `last_*`). Docs: SPEC slash row + TUI-only list, ARCHITECTURE slash list, README, docs_sync SLASH const, AGENTS.md tree. 736 lib tests green (was 730); all integration suites green; clippy zero; release 4,915,200 B (+~16 KB).
+
 - [x] **grep result paging — `offset` cursor + per-file page cap (2026-12-23, competitive intel round 13; alexlayton/harness fff-search semantics)**: a dense file could fill the whole 80-match page and hide every other file's results, and a truncated result was a dead end (`[truncated at N matches]` — the model's only recourse was to re-guess). Both engines now share one page contract (`page_window`/`page_tail` in `tools/grep.rs`): `offset` skips matches in the deterministic walk/rg order, `max_matches` bounds the **page** (collection runs to `offset + max_matches`), at most **10 matches per file per page** with a `[+N more matches from this file in this page]` note, and a page that stops early prints **`[more matches — call again with offset=N]`** — the cursor advances by the raw window length, so suppressed lines are reached by paging, never lost. Footer: `(S shown of C matches, offset O, …)`. Honesty fixes riding along: rg's previously-discarded `drain_stream` truncated flag now drives the more-unknown hint (byte-capped output admits more may exist), and an offset past the end answers `no matches at offset K (N collected)` instead of a bare no-matches. `offset` is `#[serde(default)]` (stored tool calls parse unchanged); the schema description teaches the model the paging protocol. Tests: 14 in `tools/grep` (5 new — per-file cap keeps the sparse file visible, offset pages through a dense file incl. last-page no-hint, offset-beyond-end, a `page_window` cursor-algebra unit pin, hint-names-next-offset; 2 rewritten to the new contract — the old truncation marker was the dead end this fixes). SPEC grep row + schema + MEMORY synced.
 
 - [x] **Esc stops the run from approval/ask modals (2026-12-22, user report: "allow esc to stop the session" — broken in the TUI)**: root-caused live with a pty repro (`script` + scripted SSE mock + request-count as the discriminator — streaming slow/fast drip and mid-`run_command` Esc all interrupted correctly; the only states that swallowed Esc were the three modal early-return branches in `handle_key`). The trap: while a shell `y/n` or write `y/n/a` prompt was up, **Esc denied one batch and the turn kept running** (a denial just re-prompts on the model's next attempt — an approval loop with no exit), and **Ctrl+C/Ctrl+Q were swallowed outright** — no key could stop the session, while the busy label promised "Esc or Ctrl+C stop". Fix (`tui/run/input.rs`): Esc and the interrupt chords now resolve the modal (`n`-style deny / declined answer) **and** trip the cancel token in all three modal states; `n` keeps plain deny-and-adapt; `ask_user` keeps decline reachable via Enter on an empty composer. Status hints say so (`y/n · Esc stops`); SPEC/README interrupt contracts synced. Tests: modal key tables extended with a stops/stays-clear cancel pin (kept the watch receiver alive — a dropped receiver makes `send` a no-op, the tokio watch trap), new `approval_interrupt_chords_stop_the_run` + `ask_esc_stops_but_enter_declines`, e2e `esc_at_approval_stops_the_turn` (deny+interrupt ⇒ turn ends Interrupted, mock sees exactly 1 request), live pty re-run: 1 request + "Turn interrupted" (was: 2 requests + turn completed). 723 lib tests green.
@@ -900,9 +902,9 @@ before writing it (round-9 lesson; receipts in MEMORY).
 
 ### Tier B — backlog (lean, real gaps, not yet scheduled)
 
-- **`/btw <question>`** — read-only `spawn_agent` child answers a side
-  question; result lands as `[sys]` rows; parent history untouched. All
-  ingredients ship; it is a command-wrapper + UI wiring exercise.
+- ~~**`/btw <question>`**~~ — **shipped** (see Done, 2026-12-23): read-only
+  `spawn_agent`-style child answers a side question; result lands as `[sys]`
+  rows; parent history untouched.
 - **Empty-response bounded recovery** — empty content + no tool calls
   currently ends the turn with `(empty response)` (`turn.rs:526`); harness
   issues one bounded recovery request. Must be cancel-aware and count
@@ -954,3 +956,21 @@ batch case), permission auto-review by a model.
 
 **Weakest next:** none at 5 — Tier B backlog above is the queue for the
 next user-directed or loop cycle.
+
+## Scorecard (2026-12-23, rev 16 — loop cycle: /btw shipped from round-13 Tier B)
+
+| Dimension | Score | Evidence |
+|---|---:|---|
+| Correctness & coverage | 5 | 736 lib tests green (6 new: parent-history-untouched incl. the `len()==1` seed gotcha, write-denied-with-nothing-on-disk, usage fold w/o touching `last_*`, bare/no-runtime/event-plumbing slash paths); every integration suite green |
+| Agent reliability | 5 | Side question is read-only by construction (gate-enforced, test-pinned with a real write attempt + disk assert); composes with a busy main turn (no parent locks in the runner) |
+| UX (TUI) | 5 | Answer lands as one `[sys]` block; dispatch note is the only transcript row; failed children say `btw failed:` — no dead ends |
+| Maintainability | 5 | Runner is a pure seam (`side_question_child` + `run_side_question`); TUI side is a 25-line spawn; no deps added; clippy zero `--all-targets` |
+| Docs alignment | 5 | SPEC slash row + TUI-only list, ARCHITECTURE slash list, README, docs_sync SLASH const, AGENTS.md tree — all synced; docs_sync green |
+| Footprint | 5 | 12 direct deps unchanged; release 4,915,200 B (+~16 KB for the subsystem) |
+| Token efficiency | 5 | Side question spends only its own child turn; usage folds into session totals so `/status`/turn lines stay honest; main context never grows |
+
+**Audit findings fixed (step 6):** the events.rs shared-dir landmine recorded
+(new tests get unique tags); no drift found in the docs sweep.
+**Weakest next:** none at 5 — remaining Tier B queue: empty-response bounded
+recovery, session lifetime lease, "model-visible means logged" invariant pin,
+spawn_agent per-child model, Linux cgroup-v2 kill scope.

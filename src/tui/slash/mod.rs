@@ -12,6 +12,7 @@ use crate::tui::theme;
 use crate::tui::App;
 use crate::tui::info::{context_details, provider_name};
 
+mod btw;
 mod model;
 pub(crate) use model::{
     format_model_filter_hint, format_model_list, model_choices_from, model_filter_matches,
@@ -45,6 +46,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("branch", "list or swap rewind branches back in (/branch [n])"),
     ("undo", "restore files edited on the last turn from .freeloop/backups"),
     ("plan", "toggle plan mode — read-only tools only (no writes/shell)"),
+    ("btw", "ask a side question in a read-only child — answer lands in [sys], chat untouched"),
     ("fork", "checkpoint this session as a named fork (/fork [name])"),
     ("resume", "list sessions or restore one (/resume <n|name>)"),
     ("doctor", "run local environment checks"),
@@ -542,6 +544,20 @@ Deny lists and [[policy]] rules still apply."
         }
         "plan" => {
             agent.set_read_only(!agent.read_only());
+            SlashAction::Handled
+        }
+        "btw" => {
+            let question: String = line.split_whitespace().skip(1).collect::<Vec<_>>().join(" ");
+            if question.is_empty() {
+                agent.push_system(
+                    "usage: /btw <question> — ask a read-only side question; the answer lands here and the main conversation is untouched",
+                );
+                return SlashAction::Handled;
+            }
+            match btw::start_btw(agent, app, &question) {
+                Some(note) => agent.push_system(note),
+                None => agent.push_system("btw unavailable — no background runtime"),
+            }
             SlashAction::Handled
         }
         "fork" => {
@@ -1327,6 +1343,81 @@ mod tests {
                 );
             }
         }
+        rt.shutdown_background();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn btw_bare_shows_usage() {
+        let (_dir, mut app, mut agent) = fixture::build("btw-usage");
+        assert_eq!(run_slash("/btw", &mut agent, &mut app), SlashAction::Handled);
+        assert!(
+            last_ui_content(&agent).contains("usage: /btw"),
+            "{}",
+            last_ui_content(&agent)
+        );
+    }
+
+    #[test]
+    fn btw_without_runtime_says_unavailable() {
+        // Tests have no rt/ev_tx plumbing — the honest fallback note, not a
+        // silent no-op and not a queue-for-next-turn (that would leak the
+        // question into the main conversation).
+        let (_dir, mut app, mut agent) = fixture::build("btw-nort");
+        run_slash("/btw why is the cache cold?", &mut agent, &mut app);
+        assert!(
+            last_ui_content(&agent).contains("btw unavailable"),
+            "{}",
+            last_ui_content(&agent)
+        );
+    }
+
+    #[test]
+    fn btw_answers_via_event_channel_untouched_history() {
+        // The `/model`-fetch pattern with a MockModel: the spawned child
+        // turn posts `BtwAnswered` through the real channel, and the
+        // parent's conversation never grows — the core /btw contract.
+        let (dir, mut app, mut agent) = fixture::build("btw-rt");
+        agent.set_client(crate::provider::MockModel::text(
+            "m",
+            "the cache is cold because nothing warmed it yet",
+        ));
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        app.rt = Some(rt.handle().clone());
+        app.ev_tx = Some(tx);
+
+        assert_eq!(
+            run_slash("/btw why is the cache cold?", &mut agent, &mut app),
+            SlashAction::Handled
+        );
+        assert!(
+            last_ui_content(&agent).contains("btw: asking"),
+            "{}",
+            last_ui_content(&agent)
+        );
+        let ev = rx.blocking_recv().expect("BtwAnswered event");
+        match ev {
+            AgentEvent::BtwAnswered(Ok((answer, stats))) => {
+                assert_eq!(answer, "the cache is cold because nothing warmed it yet");
+                assert_eq!(stats.session_prompt, 0, "MockModel::text carries no usage");
+            }
+            other => {
+                assert!(
+                    matches!(other, AgentEvent::BtwAnswered(_)),
+                    "expected BtwAnswered"
+                );
+            }
+        }
+        // The question and answer never entered the parent's histories —
+        // the dispatch note is the only new [sys] row.
+        assert_eq!(agent.api_history.len(), 1, "system prompt only");
+        let ui: Vec<String> = agent
+            .ui_messages()
+            .iter()
+            .map(|m| m.content.clone())
+            .collect();
+        assert!(ui.len() == 1, "only the dispatch note, got {ui:?}");
         rt.shutdown_background();
         let _ = std::fs::remove_dir_all(&dir);
     }

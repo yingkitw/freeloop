@@ -37,6 +37,7 @@ mod tests {
             AgentEvent::AskUser(_) => panic!("expected Progress, got AskUser"),
             AgentEvent::ShellDone(_) => panic!("expected Progress, got ShellDone"),
             AgentEvent::SummaryReady(_) => panic!("expected Progress, got SummaryReady"),
+            AgentEvent::BtwAnswered(_) => panic!("expected Progress, got BtwAnswered"),
         }
     }
 
