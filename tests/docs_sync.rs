@@ -249,8 +249,21 @@ fn agents_and_spec_reference_same_doc_set() {
 }
 
 #[test]
-fn todo_done_section_not_empty() {
+fn changelog_tracks_completed_items() {
+    // Done-log lives in docs/CHANGELOG.md; TODO.md stays open-only so the
+    // agent reads signal, not a 172-item history (context-budget audit).
+    let changelog = read("docs/CHANGELOG.md");
+    assert!(
+        changelog.contains("## Done"),
+        "docs/CHANGELOG.md needs ## Done"
+    );
+    assert!(
+        changelog.contains("- [x]"),
+        "docs/CHANGELOG.md should track completed items"
+    );
     let todo = read("TODO.md");
-    assert!(todo.contains("## Done"), "TODO.md needs ## Done");
-    assert!(todo.contains("- [x]"), "TODO.md should track completed items");
+    assert!(
+        !todo.contains("- [x]"),
+        "TODO.md must not carry a done-log (moved to docs/CHANGELOG.md)"
+    );
 }

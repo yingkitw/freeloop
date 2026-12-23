@@ -109,6 +109,16 @@ impl Agent {
         };
         let n_tools = compact_tool_messages(&mut self.api_history, keep);
         let n_args = compact_tool_call_args(&mut self.api_history, keep);
+        // Context-thrash guard: if this turn itself keeps re-compacting,
+        // tell the model once to switch strategy (narrower reads) — silence
+        // lets the re-read → stub → re-read spiral eat the step budget.
+        self.turn_compact_thrases += n_tools as u32;
+        if self.turn_compact_thrases >= COMPACT_THRASH_NOTE && !self.thrash_noted {
+            self.thrash_noted = true;
+            self.push_system(
+                "context thrash: several tool results this turn were already compacted — re-reading whole files re-fills the window. Prefer narrower grep/sed slices, or /compact with focus.",
+            );
+        }
         let mut dropped = 0usize;
         while estimate_context_tokens(&self.api_history) > b.drop_at
             && self.drop_oldest_turn_digestible()
@@ -389,6 +399,44 @@ mod tests {
             .last()
             .map(|m| m.content.clone())
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn thrash_note_fires_once_at_three_stubs_then_resets() {
+        let mut a = agent();
+        a.begin_user_turn("read a big file twice".into());
+        // Past the stub threshold: 10 oversized read results, keep window 6
+        // → first compact stubs 4 (over COMPACT_THRASH_NOTE=3).
+        for i in 0..10 {
+            a.api_history.push(ApiMessage::tool_result(
+                format!("t{i}"),
+                "read_file",
+                "y".repeat(14_000),
+            ));
+        }
+        let count_sys = |a: &Agent, needle: &str| {
+            a.ui_messages()
+                .iter()
+                .filter(|m| m.content.contains(needle))
+                .count()
+        };
+
+        a.auto_compact_context();
+        assert!(
+            a.turn_compact_thrases >= 3,
+            "stubs counted: {}",
+            a.turn_compact_thrases
+        );
+        assert_eq!(count_sys(&a, "context thrash"), 1, "exactly one note");
+
+        // Idempotent within the turn.
+        a.auto_compact_context();
+        assert_eq!(count_sys(&a, "context thrash"), 1, "note fires once");
+
+        // New turn resets counter + latch.
+        a.begin_user_turn("next task".into());
+        assert_eq!(a.turn_compact_thrases, 0);
+        assert!(!a.thrash_noted);
     }
 
     #[test]

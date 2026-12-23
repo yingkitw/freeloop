@@ -36,8 +36,10 @@ enum StepOutcome {
 }
 
 impl Agent {
-    fn begin_user_turn(&mut self, user_text: String) {
+    pub(crate) fn begin_user_turn(&mut self, user_text: String) {
         self.heal_ran = 0;
+        self.turn_compact_thrases = 0;
+        self.thrash_noted = false;
         self.weak_active = self.weak_model.is_some();
         self.turn_started = Some(std::time::Instant::now());
         self.token_stats.begin_turn();

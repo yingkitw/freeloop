@@ -66,7 +66,11 @@ pub(crate) fn infer_lang(code: &str) -> String {
     if trimmed.starts_with('[') && has("]") && has("=") {
         return "toml".into();
     }
-    if trimmed.starts_with('[') {
+    if trimmed.starts_with('[')
+        && (trimmed.starts_with("[{")
+            || trimmed.starts_with("[\n{")
+            || trimmed.starts_with("[\""))
+    {
         return "json".into();
     }
     if trimmed.starts_with("<?xml") || trimmed.starts_with('<') {

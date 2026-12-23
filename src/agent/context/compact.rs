@@ -13,6 +13,11 @@ pub(crate) const TOOL_API_MAX: usize = 6_144;
 pub(crate) const COMPACTED_TOOL: &str = "[compacted tool result — use read_file if needed]";
 pub(crate) const COMPACT_KEEP_TOOLS: usize = 6;
 
+/// Compacted-tool-stub count within one user turn that triggers the one-shot
+/// "context thrash" `[sys]` hint (3 stubs = the model is re-filling the
+/// window instead of reading narrower slices).
+pub(crate) const COMPACT_THRASH_NOTE: u32 = 3;
+
 /// How much recent tool data compaction keeps intact: a plain count (the
 /// unknown-window fallback) or a token budget walked backwards over results
 /// (pi `keepRecentTokens` parity — known windows keep ~20k est of recent

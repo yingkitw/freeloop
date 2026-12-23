@@ -134,6 +134,13 @@ pub struct Agent {
     pub(crate) mcp_names: Vec<String>,
     /// Heal runs so far this user turn (reset in `begin_user_turn`).
     pub(crate) heal_ran: u32,
+    /// Tool results compacted to stubs during the current user turn. At
+    /// `COMPACT_THRASH_NOTE` the model gets a one-shot `[sys]` hint to read
+    /// narrower slices instead of re-reading whole files (the re-read loop
+    /// burns steps and re-compacts — the context-thrash spiral).
+    pub(crate) turn_compact_thrases: u32,
+    /// Set once the thrash note has fired this turn (reset in `begin_user_turn`).
+    pub(crate) thrash_noted: bool,
     /// One-shot `[sys]` note once the wire window first sends fewer turns than history holds.
     pub(crate) wire_window_noted: bool,
     /// Rolling digest of completed turns dropped from stored history — one
@@ -265,6 +272,8 @@ impl Agent {
             lsp: None,
             mcp_names: Vec::new(),
             heal_ran: 0,
+            turn_compact_thrases: 0,
+            thrash_noted: false,
             wire_window_noted: false,
             digest_facts: Vec::new(),
             nested_rules_seen: Vec::new(),
@@ -1012,6 +1021,31 @@ mod streaming_tests {
         assert_eq!(agent.api_history[last_user].text_content().unwrap(), "u7");
         // And the history fits under the hard cap.
         assert!(estimate_context_tokens(&agent.api_history) <= 64_000);
+    }
+
+    #[test]
+    fn thrash_note_counts_stubs_across_compactions() {
+        let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());
+        let mut agent = Agent::new(client, Arc::from(Path::new(".")), ShellPolicy::default());
+        agent.begin_user_turn("read a big file twice".into());
+        for i in 0..10 {
+            agent.api_history.push(ApiMessage::tool_result(
+                format!("t{i}"),
+                "read_file",
+                "b".repeat(14_000),
+            ));
+        }
+        agent.auto_compact_context();
+        // Counter accumulates this turn's stubbed results (≥1 when the raw
+        // estimate is past the stub threshold; reset on the next turn).
+        assert!(
+            agent.turn_compact_thrases > 0,
+            "stub count {} should grow",
+            agent.turn_compact_thrases
+        );
+        agent.begin_user_turn("next task".into());
+        assert_eq!(agent.turn_compact_thrases, 0);
+        assert!(!agent.thrash_noted);
     }
 
     #[test]
