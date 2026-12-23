@@ -2,6 +2,13 @@
 
 Institutional knowledge for freeloop. Agents should **consult this file before starting work** and **append harvest notes after completing features** (see `AGENTS.md`).
 
+## Empty-reply bounded recovery (2026-12-23)
+
+- **`unwrap_or` is not an emptiness check.** `finish_text_turn` displayed `(empty response)` via `text_content().as_deref().unwrap_or("(empty response)")` — which fires only on `None`. `content: Some("")` (a model that literally replies empty — the case that motivated the feature) sailed through and rendered as an empty string. When two code paths must agree on "what counts as empty", extract one predicate (`None` **or** trim-empty) and use it in both — here the recovery branch and the display fallback.
+- **The nudge shape mirrors auto-continue's wire contract, not its UX**: record the empty assistant message + a canned user message into `api_history` (role alternation holds for the re-ask), but keep the nudge **wire-only** — no ui row. Redundancy principle: the `[sys]` note ("model returned an empty reply — one recovery request sent") is the transcript's single fact-owner; a fake user turn would be a second, noisier owner.
+- **`continue` in the step loop is the whole cancel/step-budget story**: the loop top already checks the cancel token per iteration and the `for _step in 0..MAX_TOOL_STEPS` index is the budget — a recovery that just `continue`s inherits both for free, and composes with the auto-continue continuation loop (StepCap after a recovery still closes + re-enters correctly). Don't build a new mechanism when the loop already owns the invariants.
+- MockModel gotcha: after the scripted replies run out it answers `"ok"` forever — so a bounded-retry test asserts **request count == 2** (catches an unbounded retry that would silently pass on "ok").
+
 ## API-twin landing, reconciled end-to-end (2026-12-23)
 
 - **Twin pair landed AND reconciled same session**: local `2782a1a` == remote `5f247ca1fbe24b29880ac2b2a861b28929e47d2e` — the `/btw` commit went through the GitHub Git Data API while `github.com:443` refused TCP connect entirely (plain + HTTP/1.1 pushes both timed out at 75s; `api.github.com` answered in <1s). Tree `6de4c4a277bd150c71d1f2cf52b83cc53891f237` verified **identical** pre-ref-move (13 blobs, byte-exact); the commit SHA differed only because the API normalizes the +0800 committer to UTC.

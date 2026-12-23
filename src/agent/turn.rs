@@ -23,6 +23,10 @@ use super::{Agent, ObserveEvent};
 /// dying mid-task.
 const MAX_AUTO_CONTINUES: u32 = 3;
 
+/// The canned wire-only user nudge sent once after an empty reply — the
+/// model sees its own empty assistant message plus this on the re-ask.
+const EMPTY_REPLY_NUDGE: &str = "(your previous reply was empty — respond to the task now)";
+
 /// What one run of the step loop produced.
 enum StepOutcome {
     /// The model replied with text — the turn finished normally.
@@ -213,6 +217,9 @@ impl Agent {
         ask_tx: Option<&mpsc::UnboundedSender<AgentEvent>>,
         steer: Option<&Arc<std::sync::Mutex<std::collections::VecDeque<super::QueuedLine>>>>,
     ) -> Result<StepOutcome> {
+        // One bounded empty-reply recovery per turn (harness parity) — see
+        // the `calls.is_empty()` branch below.
+        let mut empty_recovered = false;
         for _step in 0..MAX_TOOL_STEPS {
             if *cancel.borrow() {
                 anyhow::bail!(crate::provider::INTERRUPTED);
@@ -343,6 +350,26 @@ impl Agent {
             };
 
             if calls.is_empty() {
+                let empty_text = message
+                    .text_content()
+                    .as_deref()
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .is_empty();
+                if empty_text && !empty_recovered {
+                    // Bounded recovery (harness parity): an empty reply with
+                    // no tool calls gets ONE nudge-and-retry. Record the
+                    // empty assistant message (keeps wire role alternation),
+                    // append a canned wire-only user nudge, and consume this
+                    // step — the next iteration re-asks through the same
+                    // cancel checks and step budget. A second empty reply
+                    // ends the turn exactly as before.
+                    empty_recovered = true;
+                    let mut g = agent.lock().await;
+                    g.after_model_response(usage.as_ref(), finish_reason.as_deref());
+                    g.record_empty_reply_recovery();
+                    continue;
+                }
                 let mut g = agent.lock().await;
                 g.after_model_response(usage.as_ref(), finish_reason.as_deref());
                 return Ok(StepOutcome::Done(g.finish_text_turn(message)));
@@ -517,14 +544,30 @@ impl Agent {
         }
     }
 
+    /// The canned wire-only user nudge sent once after an empty reply — the
+    /// model sees its own empty assistant message plus this on the re-ask.
+    fn record_empty_reply_recovery(&mut self) {
+        self.api_history.push(ApiMessage {
+            role: crate::chat::ApiRole::Assistant,
+            content: Some(serde_json::Value::String(String::new())),
+            tool_calls: None,
+            tool_call_id: None,
+            name: None,
+            reasoning_content: None,
+        });
+        self.api_history
+            .push(ApiMessage::user(EMPTY_REPLY_NUDGE));
+        self.push_system("model returned an empty reply — one recovery request sent");
+    }
+
     /// Normal (non-tool) assistant text: store in both histories, end the API turn.
+    /// Empty means the same thing here as in the recovery branch: `None` and
+    /// whitespace-only content both display as `(empty response)`.
     fn finish_text_turn(&mut self, message: ApiMessage) -> String {
-        let text = normalize_assistant_text(
-            message
-                .text_content()
-                .as_deref()
-                .unwrap_or("(empty response)"),
-        );
+        let text = normalize_assistant_text(match message.text_content().as_deref() {
+            Some(t) if !t.trim().is_empty() => t,
+            _ => "(empty response)",
+        });
         let mut stored = message;
         stored.content = Some(serde_json::Value::String(text.clone()));
         self.api_history.push(stored);
@@ -1081,6 +1124,101 @@ mod model_tests {
             stream_options: None,
             reasoning_effort: None,
         }
+    }
+
+    fn empty_reply() -> crate::chat::ApiMessage {
+        crate::chat::ApiMessage {
+            role: crate::chat::ApiRole::Assistant,
+            content: Some(serde_json::Value::String(String::new())),
+            tool_calls: None,
+            tool_call_id: None,
+            name: None,
+            reasoning_content: None,
+        }
+    }
+
+    fn text_reply(text: &str) -> crate::chat::ApiMessage {
+        crate::chat::ApiMessage {
+            role: crate::chat::ApiRole::Assistant,
+            content: Some(serde_json::Value::String(text.into())),
+            tool_calls: None,
+            tool_call_id: None,
+            name: None,
+            reasoning_content: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn empty_reply_recovers_once_with_a_wire_nudge() {
+        let mock = Arc::new(MockModel::new(
+            "m",
+            vec![
+                Ok((empty_reply(), Some("stop".into()), None)),
+                Ok((text_reply("real answer"), Some("stop".into()), None)),
+            ],
+        ));
+        let agent = Arc::new(tokio::sync::Mutex::new(Agent::new_shared(
+            mock.clone(),
+            Arc::from(std::path::Path::new(".")),
+            ShellPolicy::default(),
+            0,
+        )));
+        let (_tx, rx) = watch::channel(false);
+        let reply =
+            Agent::run_user_turn_shared(agent.clone(), "do the task".into(), |_| {}, rx, None, None)
+                .await
+                .unwrap();
+        assert_eq!(reply, "real answer");
+
+        // The re-ask carried the recorded empty assistant message plus the
+        // canned wire-only nudge. Scoped: the std guard drops before the
+        // `agent.lock().await` below.
+        {
+            let reqs = mock.requests.lock().unwrap();
+            assert_eq!(reqs.len(), 2, "exactly one recovery request");
+            let body = serde_json::to_string(&reqs[1]).unwrap();
+            assert!(body.contains("your previous reply was empty"), "{body}");
+        }
+
+        let g = agent.lock().await;
+        // api: system, user(task), assistant(""), user(nudge), assistant(answer)
+        assert_eq!(g.api_history.len(), 5);
+        assert!(
+            g.ui_messages()
+                .iter()
+                .any(|m| m.content.contains("empty reply — one recovery request sent")),
+            "recovery is visible as a [sys] note"
+        );
+    }
+
+    #[tokio::test]
+    async fn empty_reply_second_empty_ends_the_turn() {
+        let mock = Arc::new(MockModel::new(
+            "m",
+            vec![
+                Ok((empty_reply(), Some("stop".into()), None)),
+                Ok((empty_reply(), Some("stop".into()), None)),
+            ],
+        ));
+        let agent = Arc::new(tokio::sync::Mutex::new(Agent::new_shared(
+            mock.clone(),
+            Arc::from(std::path::Path::new(".")),
+            ShellPolicy::default(),
+            0,
+        )));
+        let (_tx, rx) = watch::channel(false);
+        let reply =
+            Agent::run_user_turn_shared(agent.clone(), "do the task".into(), |_| {}, rx, None, None)
+                .await
+                .unwrap();
+        // Bounded: exactly one recovery, then the historical contract holds.
+        assert_eq!(reply, "(empty response)");
+        {
+            let reqs = mock.requests.lock().unwrap();
+            assert_eq!(reqs.len(), 2, "no third request after the bounded retry");
+        }
+        let g = agent.lock().await;
+        assert_eq!(g.api_history.len(), 5);
     }
 
     #[tokio::test]

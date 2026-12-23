@@ -2,6 +2,8 @@
 
 ## Done
 
+- [x] **Empty-reply bounded recovery (2026-12-23, intel round 13 Tier B — harness parity, "must be cancel-aware and count toward the step budget")**: a reply with no tool calls and no meaningful text got recorded verbatim and ended the turn — the model saw nothing, the user saw an empty bubble (or `(empty response)` for `content: None`). Now: **one** nudge-and-retry — the empty assistant message is recorded into `api_history` (wire role alternation holds, mirroring how auto-continue keeps `[assistant, tool, user]` shaped), a canned **wire-only** user nudge follows (`(your previous reply was empty — respond to the task now)` — never a ui row; the redundancy principle says the `[sys]` note is the transcript's single fact-owner), and the re-ask is a plain `continue` in `run_turn_steps` — so it consumes a step of the 16-step budget, re-enters through the same per-iteration cancel check, and composes with the auto-continue/overflow machinery unchanged. Bounded by the `empty_recovered` flag in the loop: a second empty reply ends the turn exactly as before. **Consistency fix riding along**: `finish_text_turn`'s `(empty response)` fallback was `unwrap_or` — it fired only on `content: None`; `Some("")` (the very case that motivated the feature) displayed as an empty string. Emptiness is now one definition everywhere (`None` or trim-empty → `(empty response)`). Tests: 2 turn-level (recovery carries the nudge on captured request 2 + api shape `[system, user, assistant(""), user(nudge), assistant(answer)]` + `[sys]` note; second empty → `(empty response)` with exactly 2 requests, no third). 738 lib tests green.
+
 - [x] **`/btw <question>` — read-only side-question child (2026-12-23, intel round 13 Tier A: dsh-code `/btw` parity, "next session" item shipped this session)**: ask a side question without the exchange ever entering the main conversation — a read-only child agent runs the question (`src/agent/btw.rs`: `side_question_child` mirrors the `spawn_agent` inheritance list — fallback client, weak/heal/format hooks, skills, MCP/LSP managers — always read-only, never codebox-sandboxed because a side question usually needs the parent's *uncommitted* state, session cwd resets so a child `cd` can't move the main shell), the answer lands as a `[sys]` block (`btw: <answer>`) and the child's token usage folds into the parent's session totals (pi `appendUsage` parity). The runner never locks the parent — construction happens synchronously in the slash handler (which already holds the agent), the turn runs on the background runtime (`/model`-fetch pattern), and usage rides the new `AgentEvent::BtwAnswered` exactly like `SummaryReady`, so it composes safely with a busy main turn. Guardrails: read-only gate denies writes (unavailable tools, not prompt wording), the cancel watch sender stays alive inside the spawned task (a dropped sender must never read as cancel), no plumbing (tests) answers honestly instead of queueing into the main conversation. TUI-only; queued while busy like every other slash command; the old `[truncated…]`-style dead ends don't apply — a failed child says `btw failed: <e>`. Tests: 6 new (child answers with parent history untouched — the system prompt is the only api row, `len()==1` not `is_empty()`, the construction-seed gotcha; write attempt denied with nothing on disk; bare `/btw` usage; no-runtime fallback; event-channel e2e with MockModel incl. `ui.len()==1`; event arm folds usage without touching `last_*`). Docs: SPEC slash row + TUI-only list, ARCHITECTURE slash list, README, docs_sync SLASH const, AGENTS.md tree. 736 lib tests green (was 730); all integration suites green; clippy zero; release 4,915,200 B (+~16 KB).
 
 - [x] **grep result paging — `offset` cursor + per-file page cap (2026-12-23, competitive intel round 13; alexlayton/harness fff-search semantics)**: a dense file could fill the whole 80-match page and hide every other file's results, and a truncated result was a dead end (`[truncated at N matches]` — the model's only recourse was to re-guess). Both engines now share one page contract (`page_window`/`page_tail` in `tools/grep.rs`): `offset` skips matches in the deterministic walk/rg order, `max_matches` bounds the **page** (collection runs to `offset + max_matches`), at most **10 matches per file per page** with a `[+N more matches from this file in this page]` note, and a page that stops early prints **`[more matches — call again with offset=N]`** — the cursor advances by the raw window length, so suppressed lines are reached by paging, never lost. Footer: `(S shown of C matches, offset O, …)`. Honesty fixes riding along: rg's previously-discarded `drain_stream` truncated flag now drives the more-unknown hint (byte-capped output admits more may exist), and an offset past the end answers `no matches at offset K (N collected)` instead of a bare no-matches. `offset` is `#[serde(default)]` (stored tool calls parse unchanged); the schema description teaches the model the paging protocol. Tests: 14 in `tools/grep` (5 new — per-file cap keeps the sparse file visible, offset pages through a dense file incl. last-page no-hint, offset-beyond-end, a `page_window` cursor-algebra unit pin, hint-names-next-offset; 2 rewritten to the new contract — the old truncation marker was the dead end this fixes). SPEC grep row + schema + MEMORY synced.
@@ -905,10 +907,8 @@ before writing it (round-9 lesson; receipts in MEMORY).
 - ~~**`/btw <question>`**~~ — **shipped** (see Done, 2026-12-23): read-only
   `spawn_agent`-style child answers a side question; result lands as `[sys]`
   rows; parent history untouched.
-- **Empty-response bounded recovery** — empty content + no tool calls
-  currently ends the turn with `(empty response)` (`turn.rs:526`); harness
-  issues one bounded recovery request. Must be cancel-aware and count
-  toward the step budget.
+- ~~**Empty-response bounded recovery**~~ — **shipped** (see Done, 2026-12-23):
+  one nudge-and-retry on an empty reply; second empty ends the turn as before.
 - **Session lifetime lease** — two freeloop TUIs in one workdir silently
   interleave last-writer-wins saves (harness: sidecar lease prevents two
   live agents diverging in-memory histories). Cheap guard: lockfile in the
@@ -974,3 +974,22 @@ next user-directed or loop cycle.
 **Weakest next:** none at 5 — remaining Tier B queue: empty-response bounded
 recovery, session lifetime lease, "model-visible means logged" invariant pin,
 spawn_agent per-child model, Linux cgroup-v2 kill scope.
+
+## Scorecard (2026-12-23, rev 17 — loop cycle: empty-reply recovery + API-twin reconciliation)
+
+| Dimension | Score | Evidence |
+|---|---:|---|
+| Correctness & coverage | 5 | 738 lib tests green (2 new: nudge on captured request 2 + api shape; second-empty bound with request-count assert); all integration suites green |
+| Agent reliability | 5 | An empty reply is now one bounded recovery instead of a dead turn; the `Some("")` display hole closed (one emptiness definition in recovery + display) |
+| UX (TUI) | 5 | Recovery is visible as a single `[sys]` note; the nudge never renders as a fake user turn; second-empty behavior unchanged |
+| Maintainability | 5 | The recovery is a `continue` inside the existing step loop — cancel checks and budget inherited, no new mechanism; clippy zero `--all-targets` |
+| Docs alignment | 5 | SPEC loop/empty-recovery row, README long-tasks line, round-13 Tier B struck through; docs_sync green |
+| Footprint | 5 | No deps added; release size unchanged from rev 16 (+0 — turn-loop-only change) |
+| Token efficiency | 5 | The recovery costs exactly one extra request, bounded once per turn; usage flows through `after_model_response` as any step |
+
+**Audit findings fixed (step 6):** API-twin reconciliation completed
+(`github.com:443` recovered → fetch → rebase auto-skipped `2782a1a` →
+fast-forward push; MEMORY record updated to a resolved incident).
+**Weakest next:** none at 5 — Tier B queue: session lifetime lease,
+"model-visible means logged" invariant pin, spawn_agent per-child model,
+Linux cgroup-v2 kill scope.
