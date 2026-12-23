@@ -2,6 +2,12 @@
 
 Institutional knowledge for freeloop. Agents should **consult this file before starting work** and **append harvest notes after completing features** (see `AGENTS.md`).
 
+## API-twin landing pending reconciliation (2026-12-23)
+
+- **Twin pair: local `2782a1a` == remote `5f247ca1fbe24b29880ac2b2a861b28929e47d2e`** — the `/btw` commit landed through the GitHub Git Data API on 2026-12-23 while `github.com:443` refused TCP connect (both plain and HTTP/1.1 pushes timed out; `api.github.com` answered). Tree `6de4c4a277bd150c71d1f2cf52b83cc53891f237` is **identical** on both sides (13 blobs, byte-exact); the commit SHA differs only because the API normalizes the +0800 committer to UTC.
+- **Reconciliation when `github.com:443` answers again** — `git fetch origin && git rev-parse 2782a1a^{tree} 5f247ca^{tree}` (must be identical) then `git rebase origin/main`: git recognizes the duplicate patch and **skips `2782a1a` automatically**; this commit and any follow-ups replay on top; `git push` fast-forwards. **Never force-push** — the remote history is correct.
+- Driver script kept at `/private/var/folders/nr/1z5zq4yj1cjgn45lr8fydpc00000gn/T/opencode/intel/api-push.sh` (temp — gone after reboot; the recipe is this section + the git-push-via-github-api skill: blobs → tree with `base_tree` → verify tree SHA == expected → commit with exact message/author/committer → `PATCH refs/heads/main force:false`; parent == remote-HEAD guard first).
+
 ## /btw side-question child (2026-12-23)
 
 - **A fresh `Agent`'s `api_history` is seeded with the system prompt at construction** (`new_inner` pushes it) — "the exchange never touched this agent" assertions are **`api_history.len() == 1`, never `is_empty()`**. Cost me three red tests to learn; the fix is the assertion, not the feature. Same idea for ui_history: it starts genuinely empty (no system ui row) — transcript-only.
