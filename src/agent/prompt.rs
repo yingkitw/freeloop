@@ -12,7 +12,7 @@ pub(crate) fn system_prompt(
     mcp_names: &[String],
 ) -> String {
     let mut text = format!(
-        "freeloop agent. Workdir: {}. Use tools for filesystem facts; grep/glob to find paths; patch_file or multi_edit for edits; calculate for arithmetic; concise replies. Tag every code fence in replies with its language (```rust, not bare ```), including ```text for non-code output, so the terminal renders syntax highlighting. run_command cwd persists across calls (`cd` is remembered); use background_task for servers, watchers, and other long-running commands.",
+        "freeloop agent. Workdir: {}. Use tools for filesystem facts; grep/glob to find paths; patch_file or multi_edit for edits; calculate for arithmetic; concise replies. If a task mentions several behaviors or requirements, address every one and re-check your changes against the full task text before finishing. Tag every code fence in replies with its language (```rust, not bare ```), including ```text for non-code output, so the terminal renders syntax highlighting. run_command cwd persists across calls (`cd` is remembered); use background_task for servers, watchers, and other long-running commands.",
         workdir.display()
     );
     if shell.is_restrictive() {
@@ -76,6 +76,23 @@ mod tests {
             p.contains("Tag every code fence in replies with its language")
                 && p.contains("```text"),
             "fence guidance missing: {p}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scope_discipline_guidance_present() {
+        // SWE-bench 2148 failure class (docs/benchmarks/swebench-lite-2026-12-24.md):
+        // the agent fixed the first recognisable half of a two-part issue and
+        // stopped — the prompt must require full-task coverage.
+        let dir = std::env::temp_dir().join("freeloop-prompt-scope");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = system_prompt(&dir, &ShellPolicy::default(), &SkillCatalog::default(), false, &[]);
+        assert!(
+            p.contains("If a task mentions several behaviors or requirements, address every one")
+                && p.contains("re-check your changes against the full task text before finishing"),
+            "scope guidance missing: {p}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

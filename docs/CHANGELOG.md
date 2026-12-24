@@ -1,6 +1,10 @@
-# TODO
+# CHANGELOG
+
+Completed work, newest first. Open items live in `TODO.md`; durable patterns in `MEMORY.md`.
 
 ## Done
+
+- [x] **Scope-discipline prompt line (2026-12-24, first SWE-bench gap fix)**: failure analysis of instance 2148 showed the agent fixing the first recognisable half of a two-part issue and stopping. The shared system prompt now requires full-task coverage — "If a task mentions several behaviors or requirements, address every one and re-check your changes against the full task text before finishing" — one sentence, ~22 tokens/request, all frontends (TUI/ACP/exec). Prompt mechanism per the TODO's sanctioned options; validation on the next benchmark run, escalation to a weak-model self-review pass only if the gap persists. Test: `scope_discipline_guidance_present` (both clauses pinned). SPEC system-prompt row synced.
 
 - [x] **First SWE-bench benchmark run (2026-12-24, user: "run the benchmark" → podman instead of Docker)**: SWE-bench Lite subset (2 `psf/requests` instances) end-to-end on podman (libkrun arm64): `freeloop exec` agent runs at `base_commit`, locally built arm64 eval images, official 4.1.0 harness scoring, gold-patch control. Raw 0/2 resolved; 1963 F2P 7/7 (unresolved only via env-flaky P2P), 2148 F2P 8/10 = 1 test short of gold on the same images. Harness gotchas + env noise floor harvested to MEMORY; improvement items in TODO. Results: `docs/benchmarks/swebench-lite-2026-12-24.md` + rolling `docs/benchmarks/summary.md`.
 

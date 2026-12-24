@@ -104,7 +104,7 @@ Per canonical **workdir**, `~/.config/freeloop/sessions/<hash>.json` stores API 
 
 ## Agent behavior
 
-- System prompt: concise coding helper; must use tools for filesystem/shell facts; asks for language-tagged code fences (```` ```rust ````, not bare ```` ``` ````; ```` ```text ```` for non-code output) so transcript fences syntax-highlight
+- System prompt: concise coding helper; must use tools for filesystem/shell facts; requires full-task scope coverage (multi-part tasks: address every stated behavior, re-check changes against the full task text before finishing); asks for language-tagged code fences (```` ```rust ````, not bare ```` ``` ````; ```` ```text ```` for non-code output) so transcript fences syntax-highlight
 - Loop: user message → model → (optional) tool calls → tool results → model until text reply or step cap (**16**)
 - **Lean API context**: persisted user rows are composer text only; `@` file bodies and `$skill` bodies attach for the **active turn** only. Prior turns omit attachments when resent. Tool results in API history are capped (**6 KiB**); full output may still appear in the TUI.
 - **Streaming**: assistant text appended live when supported; tool calls assembled from stream deltas before execution
