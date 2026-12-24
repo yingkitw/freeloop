@@ -64,6 +64,12 @@ pub fn run(cfg: AppConfig) -> Result<()> {
     } else {
         false
     };
+    // Lifetime lease: a second live freeloop on this workdir would interleave
+    // whole-file saves (last writer wins). Warn visibly, never block.
+    let lease_warning = session::acquire_lease(&cfg.workdir);
+    if let Some(w) = lease_warning {
+        agent_inner.push_system(w);
+    }
     // Syntax engine warm-up off-thread: the default dump is expensive and
     // the first code block would otherwise jank the first transcript draw.
     crate::tui::highlight::prewarm_syntax_engine();

@@ -102,6 +102,8 @@
 
 Per canonical **workdir**, `~/.config/freeloop/sessions/<hash>.json` stores API history, UI messages (including `tool_call`, `file_diff`), and token stats. **`[sys]` lines are ephemeral**: shown in the live transcript but omitted from session save/restore. `/clear` wipes disk + memory. Saves are atomic (temp file + same-dir rename — a crash leaves the old or new file, never partial JSON). The transcript keeps at most **500 messages** (`MAX_UI_MESSAGES`; oldest drop first) so session files and per-frame rendering stay bounded.
 
+**Lifetime lease** (`<hash>.lease` beside the session file, holding the owner pid): a second live freeloop instance on the same workdir would interleave whole-file saves (last writer wins) and silently drop each other's turns — the lease makes that arrival visible as a `[sys]` warning instead of blocking (deliberate parallel use stays possible). Checked at TUI startup, `/cd`, and `/resume`; self-healing staleness (a dead pid's lease is replaced silently — nothing to clean up after a crash; pid recycling can warn falsely, rarely). ACP `session/load` is not leased.
+
 ## Agent behavior
 
 - System prompt: concise coding helper; must use tools for filesystem/shell facts; requires full-task scope coverage (multi-part tasks: address every stated behavior, re-check changes against the full task text before finishing); asks for language-tagged code fences (```` ```rust ````, not bare ```` ``` ````; ```` ```text ```` for non-code output) so transcript fences syntax-highlight

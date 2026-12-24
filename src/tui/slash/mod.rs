@@ -192,6 +192,10 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
                     app.config.workdir = dir.clone();
                     app.git_branch = crate::tui::info::git_branch_label(&dir);
                     agent.set_workdir(std::sync::Arc::from(dir.as_path()));
+                    // New workdir, new session namespace: acquire its lease.
+                    if let Some(w) = session::acquire_lease(&dir) {
+                        agent.push_system(w);
+                    }
                     // Pick up the new workdir's .freeloop/config.toml overlay.
                     let reload = app.config.reload_shell_from_file().ok();
                     agent.set_shell_policy(app.config.shell_policy.clone());
@@ -634,6 +638,11 @@ Deny lists and [[policy]] rules still apply."
                     agent.restore_session(file);
                     if foreign {
                         agent.set_workdir(std::sync::Arc::from(wd.as_path()));
+                    }
+                    // The restored session's workdir gets a lease check too —
+                    // same-dir resumes can collide with a live instance here.
+                    if let Some(w) = session::acquire_lease(&wd) {
+                        agent.push_system(w);
                     }
                     agent.push_system(format!("resumed {}", file_name.trim_end_matches(".json")));
                 }

@@ -75,6 +75,43 @@ pub fn session_path(workdir: &Path) -> PathBuf {
     sessions_dir().join(format!("{id}.json"))
 }
 
+/// Lifetime lease — `<hash>.lease` beside the session file, holding the
+/// owner's pid. Two live freeloop processes on one workdir interleave
+/// whole-file saves (last writer wins) and silently drop each other's turns;
+/// the lease makes the second instance's arrival **visible**, it does not
+/// block (deliberate parallel use — e.g. a second terminal on the same repo
+/// — stays possible). Staleness is self-healing: a dead pid's lease (crash,
+/// kill -9) is replaced on the next acquire, so nothing needs cleanup on
+/// exit. pid recycling can warn falsely; rare and warning-only. Best-effort:
+/// I/O errors never fail the session load.
+pub(crate) fn acquire_lease(workdir: &Path) -> Option<String> {
+    let path = session_path(workdir).with_extension("lease");
+    if let Ok(existing) = fs::read_to_string(&path)
+        && let Ok(pid) = existing.trim().parse::<u32>()
+        && pid != std::process::id()
+        && pid_alive(pid)
+    {
+        return Some(format!(
+            "another freeloop instance (pid {pid}) owns this workdir's session — parallel saves overwrite each other's turns"
+        ));
+    }
+    let _ = fs::write(&path, format!("{}\n", std::process::id()));
+    None
+}
+
+/// `kill -0` liveness probe (a spawn, not a libc dependency — same idiom as
+/// `kill_process_group`). Conservative `true` when the probe itself fails.
+fn pid_alive(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .arg("-0")
+        .arg(pid.to_string())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(true)
+}
+
 pub fn load(workdir: &Path) -> Result<Option<SessionFile>> {
     load_file(&session_path(workdir), workdir)
 }
@@ -270,6 +307,47 @@ mod tests {
         let a = session_path(Path::new("/tmp/myproject"));
         let b = session_path(Path::new("/tmp/myproject"));
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn lease_warns_on_live_other_pid_and_takes_over_stale() {
+        // Unique workdir tag → unique hash → isolated lease file.
+        let wd = temp_dir().join(format!("freeloop-lease-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&wd);
+        fs::create_dir_all(&wd).unwrap();
+        let lease = session_path(&wd).with_extension("lease");
+
+        // A live foreign pid warns (spawn `sleep` and keep the handle so the
+        // pid stays alive for the kill -0 probe).
+        let mut child = std::process::Command::new("sleep")
+            .arg("5")
+            .spawn()
+            .expect("spawn sleep for a live foreign pid");
+        fs::write(&lease, format!("{}\n", child.id())).unwrap();
+        let warning = acquire_lease(&wd).expect("live foreign pid must warn");
+        assert!(warning.contains(&child.id().to_string()), "{warning}");
+        // Still live on a second acquire — the warning persists until the
+        // other instance actually goes away (we do not take over a live one).
+        assert!(acquire_lease(&wd).is_some());
+
+        // Self-pid is never warned about (re-acquiring our own lease is the
+        // normal restart path).
+        let _ = child.kill();
+        child.wait().unwrap();
+        fs::write(&lease, format!("{}\n", std::process::id())).unwrap();
+        assert!(acquire_lease(&wd).is_none(), "own pid must not warn");
+
+        // A dead pid's lease is stale — replaced silently, and the file now
+        // holds our pid.
+        fs::write(&lease, format!("{}\n", child.id())).unwrap();
+        assert!(acquire_lease(&wd).is_none(), "stale lease takes over silently");
+        let now = fs::read_to_string(&lease).unwrap();
+        assert_eq!(now.trim(), std::process::id().to_string());
+
+        // Garbage content is stale, not a warning.
+        fs::write(&lease, "not a pid").unwrap();
+        assert!(acquire_lease(&wd).is_none());
+        let _ = fs::remove_dir_all(&wd);
     }
 
     #[test]

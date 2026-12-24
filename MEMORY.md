@@ -59,6 +59,7 @@ Durable patterns and gotchas for freeloop. Full session history: `docs/memory-ar
 ## Session & config
 
 - Sessions per canonical workdir: `~/.config/freeloop/sessions/<hash>.json`; `/clear` deletes. Reload restores api+ui history; system prompt refreshed to current workdir.
+- **Lifetime lease** (`<hash>.lease`, pid sidecar): warns a second live instance on the same workdir (`[sys]`, never blocks); stale (dead pid / garbage) replaced silently — self-healing, no exit cleanup. Wired: TUI startup, `/cd`, `/resume`; ACP not leased. pid recycling can warn falsely (rare).
 - Config precedence: env < file < CLI. Paths via `paths.rs` (`~/.config/freeloop`), no directories crate.
 - Rules: `.claude/rules/`, `.cursor/rules/`, `.windsurf/rules/` + `~/.claude/rules/` global; nested AGENTS.md loaded on demand (≤6,144 chars each). First-match policy, deny wins.
 
