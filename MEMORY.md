@@ -61,3 +61,12 @@ Durable patterns and gotchas for freeloop. Full session history: `docs/memory-ar
 - Sessions per canonical workdir: `~/.config/freeloop/sessions/<hash>.json`; `/clear` deletes. Reload restores api+ui history; system prompt refreshed to current workdir.
 - Config precedence: env < file < CLI. Paths via `paths.rs` (`~/.config/freeloop`), no directories crate.
 - Rules: `.claude/rules/`, `.cursor/rules/`, `.windsurf/rules/` + `~/.claude/rules/` global; nested AGENTS.md loaded on demand (≤6,144 chars each). First-match policy, deny wins.
+
+## Benchmark harness on this machine (SWE-bench via podman, 2026-12-24)
+
+- **Registry reality**: registry-1.docker.io + huggingface.co are SNI-blocked (DNS resolves, TLS dies). DockerHub via `docker.m.daocloud.io` mirror (allowlist: ubuntu/alpine yes; swebench/* no — not on ghcr either). HF via `HF_ENDPOINT=https://hf-mirror.com` + `HF_HUB_OFFLINE=1` after first cache (datasets-server subdomain also blocked; plain hf.co flaps 200→000).
+- **swebench pin**: `pip install swebench==4.1.0` — 5.x only supports new task-repo format, drops legacy `princeton-nlp/SWE-bench_Lite` datasets.
+- **Arm64-native trick**: patch venv `swebench/harness/test_spec/test_spec.py` default `arch: str = "x86_64"` → `"arm64"` → locally built images run native (no qemu), and run_evaluation (no `--arch` flag) picks the same keys.
+- **Eval flags that matter**: `--namespace none` (default `swebench` prefixes image names AND mangles `__`→`_1776_` for DockerHub — never matches locally built `sweb.eval.arm64.<id>`); `prepare_images` needs BOTH `--env_image_tag latest` and `--tag latest` (None → assertion crash); `--cache_level none` avoids harness `remove_image` 404 races under podman (Docker idempotent, podman errors → instance misclassified as errored).
+- **Env noise floor**: locally built arm64 requests env flakes 1–2 network/SSL P2P tests per run (`test_pyopenssl_redirect`, `test_stream_timeout`, `test_unicode_get`); gold patches also fail under it. Score unresolved instances twice; mark flaky-if-pass-on-retry.
+- Run artifacts (venv, repos, logs, patches): `~/swebench-run/`; driver `~/swebench-run/run_instance.sh`; results `docs/benchmarks/`.

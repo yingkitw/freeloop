@@ -10,6 +10,10 @@ Open work only. Completed items and session narratives live in `docs/CHANGELOG.m
 - **Ghost snapshots** — codex 0.73 git-backed invisible checkpoints per turn. `/undo` backups + `/fork` cover recovery without shadowing the user's git state; revisit only if branches prove too shallow.
 - **Session tree** — full parent-linked entry tree (pointer-rewind, fork-on-continue) if `/rewind` TurnBranches prove too shallow.
 
+- **SWE-bench gap fixes (2026-12-24, first benchmark run — docs/benchmarks/swebench-lite-2026-12-24.md)**: two items came out of the run's failure analysis.
+    - **Issue-scope checklist for multi-part issues** — on 2148-style issues (two assertion-bearing halves) the agent fixed the first recognisable half (exception wrapping) and stopped, missing the auth-on-redirect tests (F2P 8/10, gold control scored 9/10 on the same env). Mechanism to try: enumerate issue behaviors as a checklist in the exec turn (prompt or weak-model self-review pass diffing patch vs issue sentences) before finishing.
+    - **Benchmark env noise floor** — locally-built arm64 SWE-bench envs flake 1–2 network/SSL P2P tests per run (pyopenssl_redirect / stream_timeout / unicode_get rotate); gold patches don't resolve under the same noise. For future runs: one retry for unresolved instances (flaky if it passes on retry) or score on official x86_64 images under x86 hardware.
+
 ## Deliberately not adopted
 
 - In-process TS extensions (pi-style) — no JS runtime; MCP is the tool-extension answer.
