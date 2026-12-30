@@ -67,12 +67,8 @@ pub fn draw_transcript(frame: &mut Frame, area: Rect, agent: &Agent, app: &mut A
             .expect("rebuild populated the cache");
         (cache.total, cache.expandable_spans.clone(), true)
     });
-    app.focus_expandable_idx = pick_visible_expandable(
-        &expandable_spans,
-        total,
-        viewport,
-        usize::from(app.scroll),
-    );
+    app.focus_expandable_idx =
+        pick_visible_expandable(&expandable_spans, total, viewport, usize::from(app.scroll));
     // No busy row here on purpose: live progress renders once, in the status
     // bar (always visible; this row scrolls away and duplicated the same
     // spinner/phase/elapsed/chars string a third time — audit 2026-12-21).
@@ -225,9 +221,8 @@ fn assemble_transcript(
     for (idx, m) in messages.iter().enumerate() {
         // The live thinking row is the last message while the turn runs —
         // it renders a moving tail instead of the collapsed head.
-        let live = m.role == UiRole::Thinking
-            && idx + 1 == messages.len()
-            && app.busy_since.is_some();
+        let live =
+            m.role == UiRole::Thinking && idx + 1 == messages.len() && app.busy_since.is_some();
         let fp = msg_fingerprint(m, idx, width, live, app);
         let hit = scratch
             .get(idx)
@@ -238,9 +233,15 @@ fn assemble_transcript(
             let mut rendered = Vec::new();
             render_msg_lines(m, idx, width, live, app, &mut rendered);
             if idx < scratch.len() {
-                scratch[idx] = MsgRender { fp, lines: rendered };
+                scratch[idx] = MsgRender {
+                    fp,
+                    lines: rendered,
+                };
             } else {
-                scratch.push(MsgRender { fp, lines: rendered });
+                scratch.push(MsgRender {
+                    fp,
+                    lines: rendered,
+                });
             }
             scratch[idx].lines.len()
         };
@@ -351,7 +352,10 @@ fn render_msg_lines(
         UiRole::Error => theme::error(),
         _ => theme::body(),
     };
-    out.push(Line::from(vec![Span::styled(format!("[{label}]"), label_style)]));
+    out.push(Line::from(vec![Span::styled(
+        format!("[{label}]"),
+        label_style,
+    )]));
     out.extend(render_message_body(&m.content, width, body_style));
 }
 
@@ -502,7 +506,10 @@ fn render_tool_block(
         "  (click or o expand)"
     };
     header.push(Span::styled(action, theme::hint()));
-    lines.extend(crate::tui::highlight::wrap::wrap_styled_lines(vec![Line::from(header)], width));
+    lines.extend(crate::tui::highlight::wrap::wrap_styled_lines(
+        vec![Line::from(header)],
+        width,
+    ));
     if expanded {
         lines.push(Line::from(Span::styled(
             "arguments:",
@@ -563,7 +570,11 @@ fn render_tool_block(
 /// extension. Everything else stays literal pre: tool output is data, never
 /// markdown (a shell result's `#`/`|`/backticks would mangle under parsing).
 /// `error:` bodies keep the flat error style.
-fn render_result_body(tc: &crate::chat::ToolCallUi, body: &str, width: usize) -> Vec<Line<'static>> {
+fn render_result_body(
+    tc: &crate::chat::ToolCallUi,
+    body: &str,
+    width: usize,
+) -> Vec<Line<'static>> {
     let style = result_style(body);
     if body.trim_start().starts_with("error") {
         return render_pre_body(body, width, style);
@@ -655,7 +666,11 @@ fn truncate_inline(s: &str, max: usize) -> String {
 /// or future tool never loses its header.
 fn tool_call_summary(name: &str, raw: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
-    let s = |key: &str| v.get(key).and_then(|x| x.as_str()).filter(|x| !x.is_empty());
+    let s = |key: &str| {
+        v.get(key)
+            .and_then(|x| x.as_str())
+            .filter(|x| !x.is_empty())
+    };
     let one = |key: &str| s(key).map(str::to_string);
     let summary = match name {
         // File tools: the target path is the identity of the call.
@@ -737,7 +752,11 @@ mod tests {
             ("ask_user", r#"{"question":"which?"}"#, "which?"),
             ("calculate", r#"{"expression":"2+2"}"#, "2+2"),
             ("lsp", r#"{"op":"hover","path":"a.rs"}"#, "hover a.rs"),
-            ("mcp_call", r#"{"server":"web2md","tool":"fetch"}"#, "web2md/fetch"),
+            (
+                "mcp_call",
+                r#"{"server":"web2md","tool":"fetch"}"#,
+                "web2md/fetch",
+            ),
         ];
         for (name, args, expect) in cases {
             assert_eq!(
@@ -755,7 +774,10 @@ mod tests {
         assert_eq!(tool_call_summary("read_file", r#"{"not_path":"x"}"#), None);
         assert_eq!(tool_call_summary("read_file", r#"{"path":""}"#), None);
         // Long summaries still truncate (header is one line).
-        let long = tool_call_summary("run_command", &format!(r#"{{"command":"{}"}}"#, "x".repeat(200)));
+        let long = tool_call_summary(
+            "run_command",
+            &format!(r#"{{"command":"{}"}}"#, "x".repeat(200)),
+        );
         assert!(long.unwrap().chars().count() <= 72);
     }
 
@@ -828,10 +850,7 @@ mod tests {
         let app = App::new(crate::config::AppConfig::test());
         let lines = render_flat(&[], 120, &app);
         assert_eq!(lines.len(), 1, "one muted orientation line");
-        assert!(lines[0]
-            .spans[0]
-            .content
-            .contains("/help lists commands"));
+        assert!(lines[0].spans[0].content.contains("/help lists commands"));
         assert_eq!(
             lines[0].style.fg,
             Some(theme::active().muted),
@@ -847,7 +866,10 @@ mod tests {
 
     #[test]
     fn result_style_colors_errors() {
-        assert_eq!(result_style("error: denied").fg, Some(theme::active().error));
+        assert_eq!(
+            result_style("error: denied").fg,
+            Some(theme::active().error)
+        );
         assert_eq!(result_style("  error: x").fg, Some(theme::active().error));
         assert_eq!(result_style("wrote 3 files").fg, Some(theme::active().text));
     }
@@ -945,7 +967,10 @@ mod tests {
             .collect();
         assert!(flat.contains("THE-END"), "newest text visible: {flat}");
         assert!(flat.contains("⋯ +"), "hidden-volume marker: {flat}");
-        assert!(!flat.contains("Ctrl+O to expand"), "no hint while live: {flat}");
+        assert!(
+            !flat.contains("Ctrl+O to expand"),
+            "no hint while live: {flat}"
+        );
 
         // Stream moved on (assistant row appended): collapsed head again.
         let msgs = vec![
@@ -961,7 +986,11 @@ mod tests {
 
         // Turn over (idle): collapsed even as the last row.
         let app_idle = App::new(crate::config::AppConfig::test());
-        let lines = render_flat(&[UiMessage::with_role(UiRole::Thinking, long)], 80, &app_idle);
+        let lines = render_flat(
+            &[UiMessage::with_role(UiRole::Thinking, long)],
+            80,
+            &app_idle,
+        );
         let flat: String = lines
             .iter()
             .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
@@ -996,7 +1025,10 @@ mod tests {
         let (_, spans) = assemble_transcript(&msgs, 80, &app, &mut scratch);
         let thinking = spans.iter().any(|&(_, _, i)| i == 1);
         let tool = spans.iter().any(|&(_, _, i)| i == 2);
-        assert!(thinking && tool, "both expandable kinds in spans: {spans:?}");
+        assert!(
+            thinking && tool,
+            "both expandable kinds in spans: {spans:?}"
+        );
     }
 
     #[test]
@@ -1126,17 +1158,19 @@ mod tests {
         let body = "exit=1\n--- stdout ---\ncompiled\n--- stderr ---\nwarning: x\n";
         let lines = render_result_body(&tc, body, 80);
         let exit_line = &lines[0];
-        assert_eq!(exit_line.spans[0].content, "✗ ", "shape glyph pairs with color");
+        assert_eq!(
+            exit_line.spans[0].content, "✗ ",
+            "shape glyph pairs with color"
+        );
         assert_eq!(exit_line.spans[1].content, "exit=1");
         assert_eq!(
             exit_line.spans[1].style.fg,
             Some(theme::active().error),
             "non-zero exit is error-colored"
         );
-        let stderr_hit = lines
-            .iter()
-            .any(|l| l.spans[0].content == "warning: x"
-                && l.spans[0].style.fg == Some(theme::active().error));
+        let stderr_hit = lines.iter().any(|l| {
+            l.spans[0].content == "warning: x" && l.spans[0].style.fg == Some(theme::active().error)
+        });
         assert!(stderr_hit, "stderr lines render in the error color");
         // Literal text preserved — the model's view and the transcript copy match.
         let joined: Vec<&str> = lines.iter().map(|l| l.spans[0].content.as_ref()).collect();
@@ -1155,12 +1189,36 @@ mod stream_frame_bench {
         let code = "```rust\nfn render(rows: &[Row], width: usize, gutter: &str) -> Vec<Line<'a>> {\n    let mut out = Vec::with_capacity(rows.len());\n    for (i, row) in rows.iter().enumerate() {\n        let cell = row.render(width, gutter);\n        out.push(Line::styled(cell, theme::body()));\n    }\n    out\n}\n```\n";
         let mut msgs = Vec::new();
         for i in 0..20 {
-            msgs.push(UiMessage { role: UiRole::User, content: format!("task {i}: audit the transcript render path and report frame costs"), tool_call: None, file_diff: None, pending: false, elapsed_ms: None });
+            msgs.push(UiMessage {
+                role: UiRole::User,
+                content: format!(
+                    "task {i}: audit the transcript render path and report frame costs"
+                ),
+                tool_call: None,
+                file_diff: None,
+                pending: false,
+                elapsed_ms: None,
+            });
             msgs.push(UiMessage { role: UiRole::Assistant, content: format!("Working on task {i}. Here is the analysis:\n\n## Findings\n\nThe render pipeline wraps prose, wraps code verbatim, and syntax-highlights fenced blocks.\n\n{}\n\n{code}\nApplied per frame.", "paragraph ".repeat(8)), tool_call: None, file_diff: None, pending: false, elapsed_ms: None });
-            msgs.push(UiMessage { role: UiRole::Tool, content: "read_file src/tui/ui/transcript.rs — 420 lines read — 420 lines read".repeat(3), tool_call: None, file_diff: None, pending: false, elapsed_ms: None });
+            msgs.push(UiMessage {
+                role: UiRole::Tool,
+                content: "read_file src/tui/ui/transcript.rs — 420 lines read — 420 lines read"
+                    .repeat(3),
+                tool_call: None,
+                file_diff: None,
+                pending: false,
+                elapsed_ms: None,
+            });
         }
         // The message being streamed right now.
-        msgs.push(UiMessage { role: UiRole::Assistant, content: "Streaming frame: the answer so far. ".repeat(60), tool_call: None, file_diff: None, pending: false, elapsed_ms: None });
+        msgs.push(UiMessage {
+            role: UiRole::Assistant,
+            content: "Streaming frame: the answer so far. ".repeat(60),
+            tool_call: None,
+            file_diff: None,
+            pending: false,
+            elapsed_ms: None,
+        });
         msgs
     }
 
@@ -1184,7 +1242,9 @@ mod stream_frame_bench {
         println!("\nmessages={} total_chars={chars}", msgs.len());
 
         let t = Instant::now();
-        for _ in 0..5 { let _ = render_flat(&msgs, W, &App::new(crate::config::AppConfig::test())); }
+        for _ in 0..5 {
+            let _ = render_flat(&msgs, W, &App::new(crate::config::AppConfig::test()));
+        }
         let full = t.elapsed() / 5;
         let n = render_flat(&msgs, W, &App::new(crate::config::AppConfig::test())).len();
         println!("FULL render_flat:       {:>10.1?}  ({n} lines)", full);
@@ -1192,11 +1252,15 @@ mod stream_frame_bench {
         // per-message cache: render only the LAST message.
         let last = msgs.last().unwrap();
         let t = Instant::now();
-        for _ in 0..50 { let _ = render_message_body(&last.content, W, theme::body()); }
+        for _ in 0..50 {
+            let _ = render_message_body(&last.content, W, theme::body());
+        }
         println!("CACHED rebuild (last):  {:>10.1?}", t.elapsed() / 50);
 
         let t = Instant::now();
-        for _ in 0..50 { std::hint::black_box(fingerprint(&msgs)); }
+        for _ in 0..50 {
+            std::hint::black_box(fingerprint(&msgs));
+        }
         println!("fingerprint hash:       {:>10.1?}", t.elapsed() / 50);
 
         // Streaming frame: assemble (fp hits + last-message render) + the
@@ -1214,7 +1278,13 @@ mod stream_frame_bench {
         let warm_assemble = t.elapsed() / 50;
         let (starts, spans) = assemble_transcript(&msgs, W, &app, &mut scratch);
         let total = starts.last().copied().unwrap_or(0);
-        let cache = TranscriptCache { key: 0, per_msg: scratch, starts, total, expandable_spans: spans };
+        let cache = TranscriptCache {
+            key: 0,
+            per_msg: scratch,
+            starts,
+            total,
+            expandable_spans: spans,
+        };
         let t = Instant::now();
         for _ in 0..50 {
             let visible = copy_visible(&cache, total.saturating_sub(30), total);
@@ -1227,8 +1297,6 @@ mod stream_frame_bench {
             warm_assemble,
             msgs.len()
         );
-        println!(
-            "=> streaming frame ≈ fp + warm assemble + one miss render + copy"
-        );
+        println!("=> streaming frame ≈ fp + warm assemble + one miss render + copy");
     }
 }

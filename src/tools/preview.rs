@@ -31,7 +31,12 @@ pub struct WritePreview {
     pub content: Option<PreviewContent>,
 }
 
-fn content_for(path: &Path, rel: &str, prior: Option<String>, new: String) -> Option<PreviewContent> {
+fn content_for(
+    path: &Path,
+    rel: &str,
+    prior: Option<String>,
+    new: String,
+) -> Option<PreviewContent> {
     let diff = build_file_diff(prior.as_deref(), &new, rel);
     let _ = path; // resolution happened at the call sites — see note in callers
     Some(PreviewContent {
@@ -66,8 +71,9 @@ pub(crate) fn preview_write_call(workdir: &Path, name: &str, args: &str) -> Vec<
             let Ok(a) = serde_json::from_str::<WriteFileArgs>(args) else {
                 return Vec::new();
             };
-            let content = resolve_work_output_path(workdir, Path::new(&a.path)).ok().and_then(
-                |p| {
+            let content = resolve_work_output_path(workdir, Path::new(&a.path))
+                .ok()
+                .and_then(|p| {
                     honest_prior(&p).and_then(|prior| {
                         // Restore tags exactly as execution will, so the
                         // approved diff is what lands on disk.
@@ -75,8 +81,7 @@ pub(crate) fn preview_write_call(workdir: &Path, name: &str, args: &str) -> Vec<
                             crate::tools::redact::restore_tags(prior.as_deref(), &a.content);
                         content_for(&p, &a.path, prior, content)
                     })
-                },
-            );
+                });
             vec![WritePreview {
                 label: format!("write_file {}", a.path),
                 content,
@@ -173,7 +178,8 @@ mod tests {
     use super::*;
 
     fn tmp(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("freeloop-preview-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("freeloop-preview-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -254,10 +260,18 @@ mod tests {
         let args = r#"{"path":"b.rs","old_string":"main","new_string":"start"}"#;
         let previews = preview_write_call(&dir, "patch_file", args);
         let content = previews[0].content.as_ref().expect("content");
-        assert!(content.diff.unified.contains("fn start() {}"), "{}", content.diff.unified);
+        assert!(
+            content.diff.unified.contains("fn start() {}"),
+            "{}",
+            content.diff.unified
+        );
         // Unmatched patch → no preview, never an error.
         let bad = r#"{"path":"b.rs","old_string":"missing","new_string":"x"}"#;
-        assert!(preview_write_call(&dir, "patch_file", bad)[0].content.is_none());
+        assert!(
+            preview_write_call(&dir, "patch_file", bad)[0]
+                .content
+                .is_none()
+        );
         assert_eq!(
             std::fs::read_to_string(dir.join("b.rs")).unwrap(),
             "fn main() {}\n"
@@ -278,8 +292,16 @@ mod tests {
         let previews = preview_write_call(&dir, "multi_edit", args);
         assert_eq!(previews.len(), 1, "one cumulative preview per file");
         let content = previews[0].content.as_ref().expect("content");
-        assert!(content.diff.unified.contains("+ccc"), "{}", content.diff.unified);
-        assert!(content.diff.unified.contains("-aaa"), "{}", content.diff.unified);
+        assert!(
+            content.diff.unified.contains("+ccc"),
+            "{}",
+            content.diff.unified
+        );
+        assert!(
+            content.diff.unified.contains("-aaa"),
+            "{}",
+            content.diff.unified
+        );
         assert_eq!(content.new_text, "ccc\n");
         assert_eq!(std::fs::read_to_string(dir.join("m.rs")).unwrap(), "aaa\n");
         let _ = std::fs::remove_dir_all(&dir);
@@ -305,10 +327,18 @@ mod tests {
         let dir = tmp("bin");
         std::fs::write(dir.join("bin.dat"), [0xff, 0xfe, 0x00]).unwrap();
         let args = r#"{"path":"bin.dat","content":"text"}"#;
-        assert!(preview_write_call(&dir, "write_file", args)[0].content.is_none());
+        assert!(
+            preview_write_call(&dir, "write_file", args)[0]
+                .content
+                .is_none()
+        );
         // patch against a missing file — can't apply, no preview.
         let missing = r#"{"path":"nope.rs","old_string":"a","new_string":"b"}"#;
-        assert!(preview_write_call(&dir, "patch_file", missing)[0].content.is_none());
+        assert!(
+            preview_write_call(&dir, "patch_file", missing)[0]
+                .content
+                .is_none()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -10,11 +10,11 @@ use crate::cli::ModelFlags;
 use crate::migrate::{self, format_scan_report, infer_provider_from_env, scan_local_tools};
 use crate::tools::ShellPolicy;
 
+pub(crate) use file::write_private_file;
 pub use file::{
     config_path, load_tui_theme, project_config_mtime, save_model_selection, save_provider_choice,
     save_trust_dir, save_tui_theme,
 };
-pub(crate) use file::write_private_file;
 
 /// Last modification time of `config.toml`, if present.
 pub fn config_file_mtime() -> Option<SystemTime> {
@@ -370,15 +370,9 @@ impl AppConfig {
                 .is_some_and(|c| c.auto_summary),
             // Global file only — resilience defaults shouldn't be
             // project-toggleable.
-            auto_continue: file
-                .as_ref()
-                .and_then(|f| f.auto_continue)
-                .unwrap_or(true),
+            auto_continue: file.as_ref().and_then(|f| f.auto_continue).unwrap_or(true),
             // Same global-only rule: a repo file must not relax the gates.
-            auto_approve: file
-                .as_ref()
-                .and_then(|f| f.auto_approve)
-                .unwrap_or(false),
+            auto_approve: file.as_ref().and_then(|f| f.auto_approve).unwrap_or(false),
             untrusted_project,
             trust_project: flags.trust,
         })
@@ -453,7 +447,10 @@ mod tests {
     fn context_window_known_models() {
         assert_eq!(super::model_context_window("glm-4.6"), Some(204_800));
         assert_eq!(super::model_context_window("glm-4.5-air"), Some(131_072));
-        assert_eq!(super::model_context_window("kimi-k2-0905-preview"), Some(262_144));
+        assert_eq!(
+            super::model_context_window("kimi-k2-0905-preview"),
+            Some(262_144)
+        );
         assert_eq!(super::model_context_window("kimi-k2-0711"), Some(131_072));
         assert_eq!(super::model_context_window("MiniMax-M2.1"), Some(204_800));
         assert_eq!(super::model_context_window("some-other-model"), None);
@@ -476,8 +473,14 @@ mod tests {
         // first-match table would hand `glm-5.3-flash` its family's 200K and
         // silently compact ~5x too early. This is why the lookup is
         // longest-prefix rather than most-specific-first ordering.
-        assert_eq!(super::model_context_window("glm-5.3-flash"), Some(1_048_576));
-        assert_eq!(super::model_context_window("glm-5.3-flashx"), Some(1_048_576));
+        assert_eq!(
+            super::model_context_window("glm-5.3-flash"),
+            Some(1_048_576)
+        );
+        assert_eq!(
+            super::model_context_window("glm-5.3-flashx"),
+            Some(1_048_576)
+        );
         assert_eq!(
             super::model_context_window("glm-5.3-flashx-legal"),
             Some(1_048_576)
@@ -492,7 +495,10 @@ mod tests {
         // safe; over-running a window is not).
         assert_eq!(super::model_context_window("glm-5-turbo"), Some(204_800));
         // Case-insensitive, like the rest of the table.
-        assert_eq!(super::model_context_window("GLM-5.3-Flash"), Some(1_048_576));
+        assert_eq!(
+            super::model_context_window("GLM-5.3-Flash"),
+            Some(1_048_576)
+        );
     }
 
     use super::*;
@@ -554,9 +560,9 @@ pub fn validate_work_path(workdir: &Path, user_path: &Path) -> Result<PathBuf> {
     } else {
         workdir.join(user_path)
     };
-    let canonical = joined.canonicalize().with_context(|| {
-        format!("path not found: {}", user_path.display())
-    })?;
+    let canonical = joined
+        .canonicalize()
+        .with_context(|| format!("path not found: {}", user_path.display()))?;
     let work = workdir
         .canonicalize()
         .unwrap_or_else(|_| workdir.to_path_buf());
@@ -715,10 +721,7 @@ mod endpoint_tests {
             model: "glm-4.6".into(),
             base_url: "https://custom.example/v1".into(),
             api_key: "k".into(),
-            endpoints: BTreeMap::from([(
-                Provider::Kimi,
-                "https://api.kimi.ai/coding/v1".into(),
-            )]),
+            endpoints: BTreeMap::from([(Provider::Kimi, "https://api.kimi.ai/coding/v1".into())]),
             ..AppConfig::test()
         }
     }

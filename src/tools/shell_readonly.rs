@@ -87,9 +87,7 @@ fn peel_env_assignment(s: &str) -> Option<(&str, &str)> {
         return None;
     }
     let after = s[eq + 1..].trim_start();
-    let value_end = after
-        .find(' ')
-        .unwrap_or(after.len());
+    let value_end = after.find(' ').unwrap_or(after.len());
     let rest = after[value_end..].trim_start();
     Some((&s[..eq + 1 + value_end], rest))
 }
@@ -136,7 +134,15 @@ fn cargo_segment_read_only(segment: &str) -> bool {
     };
     matches!(
         *sub,
-        "check" | "build" | "test" | "clippy" | "fmt" | "metadata" | "tree" | "doc" | "--version"
+        "check"
+            | "build"
+            | "test"
+            | "clippy"
+            | "fmt"
+            | "metadata"
+            | "tree"
+            | "doc"
+            | "--version"
             | "-V"
     )
 }
@@ -231,7 +237,13 @@ mod tests {
 
     #[test]
     fn cargo_subcommand_table() {
-        for ok in ["cargo", "cargo check", "cargo test", "cargo fmt", "cargo tree"] {
+        for ok in [
+            "cargo",
+            "cargo check",
+            "cargo test",
+            "cargo fmt",
+            "cargo tree",
+        ] {
             assert!(auto_approve_read_only(ok), "expected approve: {ok}");
         }
         for no in ["cargo publish", "cargo install x", "cargo run"] {
@@ -241,7 +253,14 @@ mod tests {
 
     #[test]
     fn interpreters_and_package_managers_rejected() {
-        for cmd in ["npm run build", "pnpm i", "python3 x.py", "node a.js", "sh -c ls", "bash s.sh"] {
+        for cmd in [
+            "npm run build",
+            "pnpm i",
+            "python3 x.py",
+            "node a.js",
+            "sh -c ls",
+            "bash s.sh",
+        ] {
             assert!(!auto_approve_read_only(cmd), "expected reject: {cmd}");
         }
     }

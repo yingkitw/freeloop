@@ -7,15 +7,15 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::tui::{MOUSE_OFF, MOUSE_ON, title_escape};
 use anyhow::Result;
+use crossterm::ExecutableCommand;
 use crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste};
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
-use crate::tui::{MOUSE_OFF, MOUSE_ON, title_escape};
-use crossterm::ExecutableCommand;
-use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
 use tokio::sync::{mpsc, watch};
 
 use crate::agent::Agent;
@@ -261,7 +261,10 @@ mod tests {
     fn pump_queued_sends_when_ready() {
         let agent = test_agent();
         let mut app = test_app();
-        app.queued.lock().unwrap().push_back(crate::agent::QueuedLine::steer("hello"));
+        app.queued
+            .lock()
+            .unwrap()
+            .push_back(crate::agent::QueuedLine::steer("hello"));
         let (kick_tx, mut kick_rx) = mpsc::unbounded_channel::<String>();
 
         let action = pump_queued(&agent, &mut app, &kick_tx).unwrap();
@@ -277,7 +280,10 @@ mod tests {
         let agent = test_agent();
         let mut app = test_app();
         app.set_busy();
-        app.queued.lock().unwrap().push_back(crate::agent::QueuedLine::steer("x"));
+        app.queued
+            .lock()
+            .unwrap()
+            .push_back(crate::agent::QueuedLine::steer("x"));
         let (kick_tx, mut kick_rx) = mpsc::unbounded_channel::<String>();
 
         let action = pump_queued(&agent, &mut app, &kick_tx).unwrap();

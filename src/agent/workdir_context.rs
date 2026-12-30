@@ -128,7 +128,8 @@ pub(crate) fn nested_rules_for(workdir: &Path, target: &Path) -> Vec<(String, St
     let mut total = 0usize;
     while dir != root && dir.starts_with(&root) {
         for name in NESTED_NAMES {
-            let Some(data) = crate::tools::read_to_string_capped(&dir.join(name), MAX_FILE_READ as u64)
+            let Some(data) =
+                crate::tools::read_to_string_capped(&dir.join(name), MAX_FILE_READ as u64)
             else {
                 continue;
             };
@@ -208,7 +209,8 @@ mod tests {
 
     #[test]
     fn loads_claude_rules_dir_stripping_frontmatter() {
-        let dir = std::env::temp_dir().join(format!("freeloop-wd-ctx-clrules-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("freeloop-wd-ctx-clrules-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join(".claude/rules")).unwrap();
         fs::write(
@@ -224,8 +226,10 @@ mod tests {
 
     #[test]
     fn loads_global_claude_rules_dir_after_global_files() {
-        let dir = std::env::temp_dir().join(format!("freeloop-wd-ctx-gclrules-{}", std::process::id()));
-        let home = std::env::temp_dir().join(format!("freeloop-wd-ctx-gclhome-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("freeloop-wd-ctx-gclrules-{}", std::process::id()));
+        let home =
+            std::env::temp_dir().join(format!("freeloop-wd-ctx-gclhome-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&home);
         fs::create_dir_all(&dir).unwrap();
@@ -234,7 +238,10 @@ mod tests {
         fs::write(home.join(".claude/rules/style.md"), "global rule body").unwrap();
         let ctx = load_workdir_context_for(&dir, &home);
         assert!(ctx.contains("global rule body"), "ctx: {ctx}");
-        assert!(ctx.contains("--- ~/.claude/rules/style.md ---"), "ctx: {ctx}");
+        assert!(
+            ctx.contains("--- ~/.claude/rules/style.md ---"),
+            "ctx: {ctx}"
+        );
         assert!(
             ctx.find("global file").unwrap() < ctx.find("global rule body").unwrap(),
             "global rules land after the global CLAUDE.md: {ctx}"
@@ -256,7 +263,11 @@ mod tests {
 
         let rules = nested_rules_for(&dir, &target);
         let labels: Vec<&str> = rules.iter().map(|(r, _)| r.as_str()).collect();
-        assert_eq!(labels, ["packages/web/AGENTS.md", "packages/AGENTS.md"], "nearest first, root excluded");
+        assert_eq!(
+            labels,
+            ["packages/web/AGENTS.md", "packages/AGENTS.md"],
+            "nearest first, root excluded"
+        );
         assert_eq!(rules[0].1, "web rules");
         assert_eq!(rules[1].1, "package rules");
         let _ = fs::remove_dir_all(&dir);
@@ -284,7 +295,8 @@ mod tests {
     #[test]
     fn nested_rules_empty_for_root_files_and_outside_targets() {
         let dir = std::env::temp_dir().join(format!("freeloop-wd-nested3-{}", std::process::id()));
-        let outside = std::env::temp_dir().join(format!("freeloop-wd-nested3-out-{}", std::process::id()));
+        let outside =
+            std::env::temp_dir().join(format!("freeloop-wd-nested3-out-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&outside);
         fs::create_dir_all(&dir).unwrap();
@@ -295,9 +307,18 @@ mod tests {
         let outside_file = outside.join("a.rs");
         fs::write(&outside_file, "x").unwrap();
 
-        assert!(nested_rules_for(&dir, &root_file).is_empty(), "root-level files ride the system prompt");
-        assert!(nested_rules_for(&dir, &outside_file).is_empty(), "outside the workdir");
-        assert!(nested_rules_for(&dir, &dir.join("missing.rs")).is_empty(), "unresolvable target");
+        assert!(
+            nested_rules_for(&dir, &root_file).is_empty(),
+            "root-level files ride the system prompt"
+        );
+        assert!(
+            nested_rules_for(&dir, &outside_file).is_empty(),
+            "outside the workdir"
+        );
+        assert!(
+            nested_rules_for(&dir, &dir.join("missing.rs")).is_empty(),
+            "unresolvable target"
+        );
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&outside);
     }
@@ -314,7 +335,11 @@ mod tests {
         fs::write(&target, "x").unwrap();
 
         let rules = nested_rules_for(&dir, &target);
-        assert_eq!(rules.len(), 1, "nearest file fills the budget; farther files dropped");
+        assert_eq!(
+            rules.len(),
+            1,
+            "nearest file fills the budget; farther files dropped"
+        );
         assert!(rules[0].1.contains("[truncated at"));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -397,9 +422,15 @@ mod tests {
         let proj = ctx.find("project rules").unwrap();
         let user = ctx.find("user global rules").unwrap();
         let light = ctx.find("freeloop global").unwrap();
-        assert!(proj < user && user < light, "project first, globals in order: {ctx}");
+        assert!(
+            proj < user && user < light,
+            "project first, globals in order: {ctx}"
+        );
         assert!(ctx.contains("--- ~/.claude/CLAUDE.md ---"), "ctx: {ctx}");
-        assert!(ctx.contains("--- ~/.config/freeloop/AGENTS.md ---"), "ctx: {ctx}");
+        assert!(
+            ctx.contains("--- ~/.config/freeloop/AGENTS.md ---"),
+            "ctx: {ctx}"
+        );
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&home);
     }
@@ -407,7 +438,8 @@ mod tests {
     #[test]
     fn loads_project_and_global_memory_stores() {
         let dir = std::env::temp_dir().join(format!("freeloop-wd-mem-{}", std::process::id()));
-        let home = std::env::temp_dir().join(format!("freeloop-wd-mem-home-{}", std::process::id()));
+        let home =
+            std::env::temp_dir().join(format!("freeloop-wd-mem-home-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&home);
         fs::create_dir_all(dir.join(".freeloop")).unwrap();
@@ -426,7 +458,10 @@ mod tests {
         let ctx = load_workdir_context_for(&dir, &home);
         assert!(ctx.contains("project remembers tests"), "ctx: {ctx}");
         assert!(ctx.contains("user prefers concise answers"), "ctx: {ctx}");
-        assert!(ctx.find("project remembers tests").unwrap() < ctx.find("user prefers concise answers").unwrap());
+        assert!(
+            ctx.find("project remembers tests").unwrap()
+                < ctx.find("user prefers concise answers").unwrap()
+        );
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&home);
     }

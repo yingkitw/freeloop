@@ -9,13 +9,13 @@ use anyhow::{Context, Result, bail};
 use tokio::sync::watch;
 
 pub use http::build_http_client;
-pub use stream::{StreamApply, StreamAccumulator, post_chat_stream, replay_sse_body};
+pub use stream::{StreamAccumulator, StreamApply, post_chat_stream, replay_sse_body};
 
 use crate::chat::{ApiMessage, ChatRequest, ChatResponse, TokenUsage};
 use dialect::ModelDialect;
 use http::{
-    HttpRetryOptions, api_error_message, auth_headers, error_body_capped,
-    post_json_with_retry, response_body,
+    HttpRetryOptions, api_error_message, auth_headers, error_body_capped, post_json_with_retry,
+    response_body,
 };
 
 /// Pinned boxed future — keeps `ModelClient` object-safe without `async-trait`.
@@ -221,9 +221,7 @@ impl ModelClient for LlmClient {
                 // post-hoc apply — skipped when a live `<think>` split already
                 // delivered it, or `into_assistant_message` leaves it unset
                 // for field-streamed reasoning.
-                if !streamed_think
-                    && let Some(reasoning) = message.reasoning_content.clone()
-                {
+                if !streamed_think && let Some(reasoning) = message.reasoning_content.clone() {
                     on_apply(StreamApply::ReasoningDelta(reasoning));
                 }
                 // Same for reply text: the non-stream fallback never emits
@@ -329,7 +327,7 @@ impl MockModel {
             tool_calls: None,
             tool_call_id: None,
             name: None,
-                    reasoning_content: None,
+            reasoning_content: None,
         };
         Self::new(model, vec![Ok((msg, Some("stop".into()), None))])
     }
@@ -348,25 +346,20 @@ impl ModelClient for MockModel {
         _cancel: watch::Receiver<bool>,
     ) -> BoxFuture<'a, Result<ModelReply>> {
         self.requests.lock().unwrap().push(request);
-        let reply = self
-            .replies
-            .lock()
-            .unwrap()
-            .pop_front()
-            .unwrap_or_else(|| {
-                Ok((
-                    ApiMessage {
-                        role: crate::chat::ApiRole::Assistant,
-                        content: Some(serde_json::Value::String("ok".into())),
-                        tool_calls: None,
-                        tool_call_id: None,
-                        name: None,
-                        reasoning_content: None,
-                    },
-                    Some("stop".into()),
-                    None,
-                ))
-            });
+        let reply = self.replies.lock().unwrap().pop_front().unwrap_or_else(|| {
+            Ok((
+                ApiMessage {
+                    role: crate::chat::ApiRole::Assistant,
+                    content: Some(serde_json::Value::String("ok".into())),
+                    tool_calls: None,
+                    tool_call_id: None,
+                    name: None,
+                    reasoning_content: None,
+                },
+                Some("stop".into()),
+                None,
+            ))
+        });
         // Mirror LlmClient: reasoning_content on the reply reaches the
         // caller as a post-hoc ReasoningDelta.
         if let Ok((msg, _, _)) = &reply

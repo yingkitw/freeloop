@@ -146,7 +146,10 @@ async fn dropped_turns_fold_into_digest_and_stage2_summary_reaches_the_wire() {
     assert!(summary["tools"].is_null(), "summary call carries no tools");
     let summary_user = summary["messages"][1]["content"].as_str().unwrap();
     assert!(summary_user.contains("Current digest"), "{summary_user}");
-    assert!(summary_user.contains("- asked: \"task 1:"), "{summary_user}");
+    assert!(
+        summary_user.contains("- asked: \"task 1:"),
+        "{summary_user}"
+    );
 
     // Request 3 (turn 2) rides the structured summary, not the mechanical facts.
     let turn2: serde_json::Value = serde_json::from_str(&third).unwrap();
@@ -185,9 +188,17 @@ async fn context_overflow_compacts_and_retries_once() {
     let (base, reqs) = serve_raw(vec![
         // 1) streamed request rejected — the in-`send` non-stream fallback
         //    consumes response 2,
-        http_resp("400 Bad Request", "content-type: application/json\r\n", &err),
+        http_resp(
+            "400 Bad Request",
+            "content-type: application/json\r\n",
+            &err,
+        ),
         // 2) plain chat retry gets the same overflow answer,
-        http_resp("400 Bad Request", "content-type: application/json\r\n", &err),
+        http_resp(
+            "400 Bad Request",
+            "content-type: application/json\r\n",
+            &err,
+        ),
         // 3) after recovery the retry succeeds.
         http_resp(
             "200 OK",
@@ -201,7 +212,11 @@ async fn context_overflow_compacts_and_retries_once() {
         .await
         .expect("recovery rescues the turn");
     assert_eq!(out, "recovered");
-    assert_eq!(reqs.lock().unwrap().len(), 3, "stream + fallback + one retry");
+    assert_eq!(
+        reqs.lock().unwrap().len(),
+        3,
+        "stream + fallback + one retry"
+    );
 
     let notes: Vec<String> = agent
         .lock()

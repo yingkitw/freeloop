@@ -109,7 +109,10 @@ pub fn system_appendix(catalog: &SkillCatalog) -> String {
     if !catalog.rules.trim().is_empty() {
         out.push_str("\n\nProject rules (summary; use read_file on `rules/` if needed):\n");
         let rules = if catalog.rules.len() > RULES_MAX_CHARS {
-            format!("{}\n[rules truncated]", truncate_bytes(&catalog.rules, RULES_MAX_CHARS))
+            format!(
+                "{}\n[rules truncated]",
+                truncate_bytes(&catalog.rules, RULES_MAX_CHARS)
+            )
         } else {
             catalog.rules.clone()
         };
@@ -180,7 +183,10 @@ fn attach_skills(composer: &str, catalog: &SkillCatalog) -> String {
         }
         let cap = ATTACH_PER_SKILL.min(ATTACH_TOTAL_MAX - used);
         let body = truncate_bytes(&skill.body, cap);
-        extra.push_str(&format!("\n--- $skill:{} ({}) ---\n{}", skill.id, skill.name, body));
+        extra.push_str(&format!(
+            "\n--- $skill:{} ({}) ---\n{}",
+            skill.id, skill.name, body
+        ));
         used += body.len();
     }
     if extra.is_empty() {
@@ -226,7 +232,11 @@ fn try_insert_skill(dir: &Path, skill_md: &Path, out: &mut HashMap<String, Skill
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "skill".into());
-    let name = if name.is_empty() { fallback.clone() } else { name };
+    let name = if name.is_empty() {
+        fallback.clone()
+    } else {
+        name
+    };
     let id = slug_id(&name);
     if id.is_empty() {
         return;
@@ -250,12 +260,7 @@ fn try_insert_skill(dir: &Path, skill_md: &Path, out: &mut HashMap<String, Skill
 pub fn parse_skill_md(text: &str) -> (String, String, Option<String>, String) {
     let trimmed = text.trim_start();
     if !trimmed.starts_with("---") {
-        return (
-            String::new(),
-            String::new(),
-            None,
-            text.trim().to_string(),
-        );
+        return (String::new(), String::new(), None, text.trim().to_string());
     }
     let rest = trimmed.trim_start_matches("---").trim_start();
     let Some(end) = rest.find("\n---") else {
@@ -328,10 +333,9 @@ pub(crate) fn slug_id(name: &str) -> String {
     for c in name.chars() {
         if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
             out.push(c);
-        } else if (c.is_whitespace() || c == '/')
-            && !out.ends_with('-') && !out.is_empty() {
-                out.push('-');
-            }
+        } else if (c.is_whitespace() || c == '/') && !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
     }
     while out.ends_with('-') {
         out.pop();
@@ -346,7 +350,10 @@ fn trim_line(s: &str, max: usize) -> String {
     } else {
         format!(
             "{}…",
-            one_line.chars().take(max.saturating_sub(1)).collect::<String>()
+            one_line
+                .chars()
+                .take(max.saturating_sub(1))
+                .collect::<String>()
         )
     }
 }
@@ -357,7 +364,6 @@ fn first_nonempty_line(body: &str) -> Option<String> {
         .find(|l| !l.is_empty() && !l.starts_with('#'))
         .map(ToString::to_string)
 }
-
 
 /// Active `$skill-id` token at end of input (no spaces).
 pub fn active_skill_token(input: &str) -> Option<(&str, usize)> {
@@ -397,12 +403,15 @@ pub fn trigger_hint(input: &str, catalog: &SkillCatalog) -> Option<String> {
         .skills
         .iter()
         .filter(|s| {
-            s.trigger
-                .as_deref()
-                .is_some_and(|t| lower.contains(t))
+            s.trigger.as_deref().is_some_and(|t| lower.contains(t))
                 && !invoked.iter().any(|i| i == &s.id)
         })
-        .map(|s| format!("skill `${}` may apply — resend with `${}` to attach it", s.id, s.id))
+        .map(|s| {
+            format!(
+                "skill `${}` may apply — resend with `${}` to attach it",
+                s.id, s.id
+            )
+        })
         .next()
 }
 
@@ -630,7 +639,10 @@ mod tests {
     #[test]
     fn attach_unknown_skill_leaves_composer_unchanged() {
         let cat = catalog(&["foo"]);
-        assert_eq!(api_user_content(Path::new("."), "use $zzz", &cat, &[]), "use $zzz");
+        assert_eq!(
+            api_user_content(Path::new("."), "use $zzz", &cat, &[]),
+            "use $zzz"
+        );
     }
 
     #[test]
@@ -640,7 +652,11 @@ mod tests {
         // non-empty body). Skips quietly on machines without them.
         for (dir, id, trigger) in [
             ("redaction-safe-edits", "redaction-safe-edits", "redacted"),
-            ("long-session-compaction", "long-session-compaction", "compaction"),
+            (
+                "long-session-compaction",
+                "long-session-compaction",
+                "compaction",
+            ),
             ("approval-semantics", "approval-semantics", "approval"),
         ] {
             let dir = crate::paths::freeloop_config_dir().join("skills").join(dir);
@@ -692,7 +708,11 @@ mod tests {
         fs::write(dir.join("r.md"), format!("{}éé", "x".repeat(fill))).unwrap();
         let out = load_rules(&dir);
         let _ = fs::remove_dir_all(&dir);
-        assert!(out.contains("[rules truncated]"), "out tail: {}", &out[out.len().saturating_sub(60)..]);
+        assert!(
+            out.contains("[rules truncated]"),
+            "out tail: {}",
+            &out[out.len().saturating_sub(60)..]
+        );
     }
 
     #[test]

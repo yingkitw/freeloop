@@ -97,7 +97,12 @@ pub fn header_lines(cfg: &AppConfig, context_usage: &str, app: &App, width: u16)
         full1
     } else {
         truncate_end(
-            &format!("fl · {} · {} · {}", provider_name(cfg.provider), cfg.model, state),
+            &format!(
+                "fl · {} · {} · {}",
+                provider_name(cfg.provider),
+                cfg.model,
+                state
+            ),
             w,
         )
     };
@@ -114,7 +119,14 @@ pub fn header_lines(cfg: &AppConfig, context_usage: &str, app: &App, width: u16)
         let path = cell_truncate_middle(&path, path_budget);
         truncate_end(&format!("path: {path}{tail}"), w)
     } else {
-        truncate_end(&format!("{}{}", truncate_end(&path, w.saturating_sub(display_width(&tail) + 3)), tail), w)
+        truncate_end(
+            &format!(
+                "{}{}",
+                truncate_end(&path, w.saturating_sub(display_width(&tail) + 3)),
+                tail
+            ),
+            w,
+        )
     };
     [line1, line2]
 }
@@ -150,10 +162,7 @@ pub fn header_compact(cfg: &AppConfig, context_usage: &str, app: &App, width: u1
         return compact;
     }
     // Below 60 columns drop the provider/model pair so state + context + path survive.
-    let short = format!(
-        "fl · {} · {} · {}",
-        state_label, context_usage, path_branch
-    );
+    let short = format!("fl · {} · {} · {}", state_label, context_usage, path_branch);
     truncate_end(&short, w)
 }
 
@@ -261,7 +270,10 @@ mod tests {
 
     #[test]
     fn host_label_strips_scheme_and_slash() {
-        assert_eq!(api_host_label("https://api.z.ai/api/paas/v4/"), "api.z.ai/api/paas/v4");
+        assert_eq!(
+            api_host_label("https://api.z.ai/api/paas/v4/"),
+            "api.z.ai/api/paas/v4"
+        );
         assert_eq!(api_host_label("http://127.0.0.1:8080"), "127.0.0.1:8080");
         assert_eq!(api_host_label("naked-host"), "naked-host");
     }
@@ -278,7 +290,10 @@ mod tests {
     #[test]
     fn truncation_respects_display_cells() {
         assert_eq!(truncate_end("你好世界", 5), "你好…");
-        assert_eq!(crate::tui::text_width::display_width(&truncate_middle("abcdef", 5)), 5);
+        assert_eq!(
+            crate::tui::text_width::display_width(&truncate_middle("abcdef", 5)),
+            5
+        );
     }
 
     #[test]
@@ -288,7 +303,11 @@ mod tests {
         assert!(start.contains("kimi") && start.contains("k2") && start.contains("/help"));
 
         let resume = session_resume_message(&c, 7, 3);
-        assert!(resume.contains("Resumed") && resume.contains("7 UI lines") && resume.contains("3 API msgs"));
+        assert!(
+            resume.contains("Resumed")
+                && resume.contains("7 UI lines")
+                && resume.contains("3 API msgs")
+        );
     }
 
     #[test]
@@ -366,9 +385,12 @@ mod tests {
         // Giant worktree `.git` pointer file: gitdir points nowhere → None.
         let wt = dir.join("wt-big");
         std::fs::create_dir_all(&wt).unwrap();
-        std::fs::write(wt.join(".git"), format!("gitdir: {}", "x".repeat(64 * 1024))).unwrap();
+        std::fs::write(
+            wt.join(".git"),
+            format!("gitdir: {}", "x".repeat(64 * 1024)),
+        )
+        .unwrap();
         assert_eq!(super::git_branch_label(&wt), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
-

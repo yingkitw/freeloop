@@ -69,7 +69,10 @@ pub fn import_skills(doc: &Value, dest: &Path) -> Result<()> {
     }
 
     if linked > 0 {
-        println!("linked {linked} skill source(s) under {}", skills_root.display());
+        println!(
+            "linked {linked} skill source(s) under {}",
+            skills_root.display()
+        );
     }
     Ok(())
 }
@@ -111,7 +114,10 @@ pub fn import_hooks(doc: &Value, dest: &Path) -> Result<()> {
 
     let mut found = false;
     if let Some(plugin) = doc.get("plugin") {
-        fs::write(hooks_dir.join("plugins.json"), serde_json::to_string_pretty(plugin)?)?;
+        fs::write(
+            hooks_dir.join("plugins.json"),
+            serde_json::to_string_pretty(plugin)?,
+        )?;
         found = true;
     }
 
@@ -122,7 +128,10 @@ pub fn import_hooks(doc: &Value, dest: &Path) -> Result<()> {
         PathBuf::from(".opencode/hooks.json"),
     ] {
         if candidate.is_file() {
-            found |= copy_bounded(&candidate, &hooks_dir.join(candidate.file_name().unwrap_or_default()))?;
+            found |= copy_bounded(
+                &candidate,
+                &hooks_dir.join(candidate.file_name().unwrap_or_default()),
+            )?;
         }
     }
 
@@ -144,9 +153,8 @@ fn symlink_or_copy_dir(src: &Path, dest: &Path) -> Result<()> {
     if dest.exists() {
         return Ok(());
     }
-    std::os::unix::fs::symlink(src, dest).with_context(|| {
-        format!("symlink {} -> {}", dest.display(), src.display())
-    })?;
+    std::os::unix::fs::symlink(src, dest)
+        .with_context(|| format!("symlink {} -> {}", dest.display(), src.display()))?;
     Ok(())
 }
 
@@ -264,10 +272,9 @@ mod tests {
     fn hooks_writes_plugin_metadata() {
         let dest = temp("hooks");
         import_hooks(&json!({"plugin": ["p1", "p2"]}), &dest).unwrap();
-        let written: Value = serde_json::from_str(
-            &fs::read_to_string(dest.join("hooks/plugins.json")).unwrap(),
-        )
-        .unwrap();
+        let written: Value =
+            serde_json::from_str(&fs::read_to_string(dest.join("hooks/plugins.json")).unwrap())
+                .unwrap();
         assert_eq!(written, json!(["p1", "p2"]));
         let _ = fs::remove_dir_all(&dest);
     }

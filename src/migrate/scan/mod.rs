@@ -76,10 +76,7 @@ env_key = "ZAI_API_KEY"
         let p = parse_codex_config(CODEX_ZAI).unwrap();
         assert_eq!(p.provider, Some(Provider::Glm));
         assert_eq!(p.model.as_deref(), Some("glm-4.6"));
-        assert_eq!(
-            p.base_url.as_deref(),
-            Some("https://api.z.ai/api/paas/v4")
-        );
+        assert_eq!(p.base_url.as_deref(), Some("https://api.z.ai/api/paas/v4"));
         // env_key resolution follows whatever the machine actually exports.
         assert_eq!(p.keys.glm.is_some(), std::env::var("ZAI_API_KEY").is_ok());
     }

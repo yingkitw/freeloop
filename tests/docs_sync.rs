@@ -68,9 +68,9 @@ const TOOLS: &[&str] = &[
 ];
 
 const SLASH: &[&str] = &[
-    "help", "clear", "cwd", "cd", "todo", "editor", "status", "model", "context", "reload", "quiet",
-    "skills", "export", "copy", "diff", "theme", "compact", "rewind", "branch", "undo", "plan",
-    "fork", "resume", "quit", "trust", "memory", "review", "init", "doctor", "yolo", "btw",
+    "help", "clear", "cwd", "cd", "todo", "editor", "status", "model", "context", "reload",
+    "quiet", "skills", "export", "copy", "diff", "theme", "compact", "rewind", "branch", "undo",
+    "plan", "fork", "resume", "quit", "trust", "memory", "review", "init", "doctor", "yolo", "btw",
 ];
 
 #[test]
@@ -90,10 +90,7 @@ fn default_features_keep_acp_in_the_install() {
 fn architecture_paths_exist_and_are_documented() {
     let arch = read("ARCHITECTURE.md");
     for (rel, needle) in ARCHITECTURE_PATHS {
-        assert!(
-            root().join(rel).is_file(),
-            "missing source file {rel}"
-        );
+        assert!(root().join(rel).is_file(), "missing source file {rel}");
         assert!(
             arch.contains(needle),
             "ARCHITECTURE.md should mention `{needle}` (for {rel})"
@@ -107,7 +104,10 @@ fn spec_and_readme_list_tools() {
     let readme = read("README.md");
     let schemas = read("src/tools/schemas.rs");
     for name in TOOLS {
-        assert!(schemas.contains(&format!("\"{name}\"")), "schemas.rs missing {name}");
+        assert!(
+            schemas.contains(&format!("\"{name}\"")),
+            "schemas.rs missing {name}"
+        );
         assert!(spec.contains(name), "SPEC.md missing tool `{name}`");
         assert!(
             readme.contains(name) || readme.contains("read/write"),
@@ -121,10 +121,7 @@ fn slash_commands_in_spec_and_slash_rs() {
     let spec = read("SPEC.md");
     let slash = read("src/tui/slash/mod.rs");
     for cmd in SLASH {
-        assert!(
-            spec.contains(&format!("/{cmd}")),
-            "SPEC.md missing /{cmd}"
-        );
+        assert!(spec.contains(&format!("/{cmd}")), "SPEC.md missing /{cmd}");
         assert!(
             slash.contains(&format!("\"{cmd}\"")),
             "slash/mod.rs missing handler for {cmd}"
@@ -156,9 +153,10 @@ fn const_value(src: &str, name: &str) -> u64 {
                 .trim()
                 .trim_end_matches(';')
                 .trim();
-            return tail.replace('_', "").parse().unwrap_or_else(|_| {
-                panic!("cannot parse const value for {name}: `{tail}`")
-            });
+            return tail
+                .replace('_', "")
+                .parse()
+                .unwrap_or_else(|_| panic!("cannot parse const value for {name}: `{tail}`"));
         }
     }
     panic!("const {name} not found in source");
@@ -225,10 +223,7 @@ fn agents_lists_every_integration_test() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "rs") {
             let name = path.file_name().unwrap().to_str().unwrap().to_string();
-            assert!(
-                agents.contains(&name),
-                "AGENTS.md test tree missing {name}"
-            );
+            assert!(agents.contains(&name), "AGENTS.md test tree missing {name}");
         }
     }
 }

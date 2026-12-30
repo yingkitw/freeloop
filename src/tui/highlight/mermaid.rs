@@ -40,7 +40,7 @@ pub fn render_mermaid(source: &str, width: usize) -> Vec<Line<'static>> {
         let p = theme::active();
         let panel = Style::default().bg(p.code_bg);
         let styles = [
-            edge_style.bg(p.code_bg),                        // edges, on panel
+            edge_style.bg(p.code_bg),                          // edges, on panel
             Style::default().fg(p.muted).bg(p.inline_code_bg), // box borders
             Style::default().fg(p.text).bg(p.inline_code_bg),  // box labels
         ];
@@ -113,7 +113,10 @@ fn segment_row(
     for c in row.chars() {
         let cell = mask.get(x).copied().unwrap_or(0);
         if cell != kind && !run.is_empty() {
-            spans.push(Span::styled(std::mem::take(&mut run), styles[kind as usize]));
+            spans.push(Span::styled(
+                std::mem::take(&mut run),
+                styles[kind as usize],
+            ));
         }
         kind = cell;
         run.push(c);
@@ -144,10 +147,7 @@ fn interpret(source: &str, width: usize) -> MermaidView {
         .filter(|l| !l.is_empty() && !l.starts_with("%%"))
         .collect();
 
-    let kind = lines
-        .first()
-        .map(|l| diagram_kind(l))
-        .unwrap_or("diagram");
+    let kind = lines.first().map(|l| diagram_kind(l)).unwrap_or("diagram");
 
     let mut labels = HashMap::new();
     let mut edges = Vec::new();
@@ -282,10 +282,11 @@ fn parse_edge(line: &str) -> Option<Edge> {
             let mut rest = line[pos + token.len()..].trim();
             let mut label = None;
             if rest.starts_with('|')
-                && let Some(end) = rest[1..].find('|') {
-                    label = Some(rest[1..1 + end].trim().to_string());
-                    rest = rest[1 + end + 1..].trim();
-                }
+                && let Some(end) = rest[1..].find('|')
+            {
+                label = Some(rest[1..1 + end].trim().to_string());
+                rest = rest[1 + end + 1..].trim();
+            }
             let from = extract_node_id(left)?;
             let to = extract_node_id(rest)?;
             if from.is_empty() || to.is_empty() {
@@ -316,9 +317,10 @@ fn extract_node_id(segment: &str) -> Option<String> {
         }
     }
     if id.is_empty() {
-        let token = segment.split_whitespace().next()?.trim_matches(|c: char| {
-            !c.is_alphanumeric() && c != '_'
-        });
+        let token = segment
+            .split_whitespace()
+            .next()?
+            .trim_matches(|c: char| !c.is_alphanumeric() && c != '_');
         if token.is_empty() {
             None
         } else {
@@ -681,10 +683,7 @@ fn layout_flowchart(
             &layers, &rank, &index, &ids, edges, labels, &origin, &center, width,
         )
     }
-    .map(|(rows, mask)| Diagram {
-        rows,
-        mask,
-    })
+    .map(|(rows, mask)| Diagram { rows, mask })
 }
 
 /// Laid-out diagram: text rows plus, per row, which cells are node boxes.
@@ -882,7 +881,10 @@ mod tests {
         let src = "flowchart TD\n    A[Root] --> B[Left]\n    A --> C[Right]";
         let text = flat_text(&interpret(src, 80));
         assert!(text.contains("▼"), "{text}");
-        assert!(text.contains("│ Left │") && text.contains("│ Right │"), "{text}");
+        assert!(
+            text.contains("│ Left │") && text.contains("│ Right │"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -890,8 +892,14 @@ mod tests {
         let text = flat_text(&interpret("flowchart LR\n    A[In] --> B[Out]", 80));
         assert!(text.contains("├") && text.contains("►"), "{text}");
         // Both boxes on the same three rows.
-        assert!(text.contains("│ In ├") && text.contains("│ Out │"), "{text}");
-        assert!(!text.contains("▼"), "LR should not draw vertical arrows: {text}");
+        assert!(
+            text.contains("│ In ├") && text.contains("│ Out │"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("▼"),
+            "LR should not draw vertical arrows: {text}"
+        );
     }
 
     #[test]

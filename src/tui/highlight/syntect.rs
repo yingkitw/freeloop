@@ -67,9 +67,7 @@ pub(crate) fn infer_lang(code: &str) -> String {
         return "toml".into();
     }
     if trimmed.starts_with('[')
-        && (trimmed.starts_with("[{")
-            || trimmed.starts_with("[\n{")
-            || trimmed.starts_with("[\""))
+        && (trimmed.starts_with("[{") || trimmed.starts_with("[\n{") || trimmed.starts_with("[\""))
     {
         return "json".into();
     }
@@ -88,9 +86,7 @@ pub(crate) fn infer_lang(code: &str) -> String {
     if trimmed.starts_with("FROM ")
         || trimmed.starts_with("# syntax=")
         || (has("RUN ") && has("CMD "))
-        || has("ENTRYPOINT ")
-            && !trimmed.contains("def ")
-            && !trimmed.contains("fn ")
+        || has("ENTRYPOINT ") && !trimmed.contains("def ") && !trimmed.contains("fn ")
     {
         return "dockerfile".into();
     }
@@ -102,8 +98,12 @@ pub(crate) fn infer_lang(code: &str) -> String {
             && !has("(")
             && trimmed.lines().next().is_some_and(|l| {
                 let l = l.trim_start();
-                !l.starts_with('<') && !l.starts_with('[') && !l.starts_with('#')
-                    && l.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+                !l.starts_with('<')
+                    && !l.starts_with('[')
+                    && !l.starts_with('#')
+                    && l.chars()
+                        .next()
+                        .is_some_and(|c| c.is_alphabetic() || c == '_')
             }))
     {
         return "yaml".into();
@@ -261,11 +261,13 @@ mod tests {
     fn bare_fence_rust_gets_colored_via_inference() {
         // highlight_code with an empty lang must infer rust and colorize.
         let lines = highlight_code("fn main() {}", "");
-        assert!(lines.iter().any(|l| l.spans.iter().any(|s| s.style
-            .add_modifier
-            .is_empty()
-            || s.style.fg.is_some())),
-        "expected colored spans, got {lines:?}");
+        assert!(
+            lines.iter().any(|l| l
+                .spans
+                .iter()
+                .any(|s| s.style.add_modifier.is_empty() || s.style.fg.is_some())),
+            "expected colored spans, got {lines:?}"
+        );
     }
 
     #[test]

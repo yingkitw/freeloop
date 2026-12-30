@@ -71,10 +71,7 @@ pub fn write_config(profile: &ModelProfile, dir: &Path) -> Result<()> {
 }
 
 pub fn append_keys(lines: &mut Vec<String>, keys: &Keys) {
-    if keys.glm.is_none()
-        && keys.kimi.is_none()
-        && keys.minimax.is_none()
-        && keys.vercel.is_none()
+    if keys.glm.is_none() && keys.kimi.is_none() && keys.minimax.is_none() && keys.vercel.is_none()
     {
         return;
     }
@@ -133,7 +130,10 @@ mod tests {
             .insert(Provider::Kimi, "https://api.kimi.ai/coding/v1".into());
         let lines = config_lines(&p, "# h").join("\n");
         assert!(lines.contains("[endpoints]"), "{lines}");
-        assert!(lines.contains("kimi = \"https://api.kimi.ai/coding/v1\""), "{lines}");
+        assert!(
+            lines.contains("kimi = \"https://api.kimi.ai/coding/v1\""),
+            "{lines}"
+        );
         // Active provider's endpoint is the top-level base_url — not repeated.
         assert!(!lines.contains("dup.example"), "{lines}");
     }
@@ -207,7 +207,10 @@ mod tests {
         p.shell_allowlist = vec!["ls".into(), "cargo test".into()];
         let text = config_lines(&p, "# h").join("\n");
         assert!(text.contains("[shell]"));
-        assert!(text.contains("allowlist = [\"ls\", \"cargo test\"]"), "{text}");
+        assert!(
+            text.contains("allowlist = [\"ls\", \"cargo test\"]"),
+            "{text}"
+        );
 
         let text = config_lines(&profile(Provider::Kimi), "# h").join("\n");
         assert!(!text.contains("[shell]"), "empty allowlist must not emit");

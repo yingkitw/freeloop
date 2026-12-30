@@ -191,7 +191,11 @@ mod tests {
     fn installs_skills_and_commands() {
         let src = tmp("src");
         fs::create_dir_all(src.join("skills/review")).unwrap();
-        fs::write(src.join("skills/review/SKILL.md"), "---\nname: review\n---\nbody").unwrap();
+        fs::write(
+            src.join("skills/review/SKILL.md"),
+            "---\nname: review\n---\nbody",
+        )
+        .unwrap();
         fs::create_dir_all(src.join(".claude/commands")).unwrap();
         fs::write(src.join(".claude/commands/audit.md"), "do the audit").unwrap();
         fs::write(src.join("README.md"), "ignored").unwrap(); // not a resource

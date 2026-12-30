@@ -39,9 +39,16 @@ async fn nested_rules_reach_the_wire_inside_the_tool_result() {
     )));
 
     let (_cancel_tx, cancel_rx) = watch::channel(false);
-    let reply = Agent::run_user_turn_shared(Arc::clone(&agent), "read the file".into(), |_| {}, cancel_rx, None, None)
-        .await
-        .expect("turn completes");
+    let reply = Agent::run_user_turn_shared(
+        Arc::clone(&agent),
+        "read the file".into(),
+        |_| {},
+        cancel_rx,
+        None,
+        None,
+    )
+    .await
+    .expect("turn completes");
     assert_eq!(reply, "done");
 
     // Scoped: the std MutexGuard must drop before the `agent.lock().await`
@@ -66,7 +73,11 @@ async fn nested_rules_reach_the_wire_inside_the_tool_result() {
     }
     // The transcript copy stays the plain tool body — rules are API-only.
     for m in agent.lock().await.ui_messages() {
-        assert!(!m.content.contains("[rules:"), "rules leaked into the UI copy: {}", m.content);
+        assert!(
+            !m.content.contains("[rules:"),
+            "rules leaked into the UI copy: {}",
+            m.content
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

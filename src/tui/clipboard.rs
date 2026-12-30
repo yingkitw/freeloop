@@ -91,10 +91,7 @@ mod tests {
     #[test]
     fn extracts_last_fence() {
         let md = "intro\n\n```rust\nfn a() {}\n```\n\n```toml\nkey=1\n```";
-        assert_eq!(
-            copy_payload_from_markdown(md, true),
-            "key=1"
-        );
+        assert_eq!(copy_payload_from_markdown(md, true), "key=1");
     }
 
     #[test]

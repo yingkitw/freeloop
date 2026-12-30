@@ -55,7 +55,10 @@ async fn cancel_interrupts_nonstream_fallback() {
     tx.send(true).unwrap();
 
     let started = Instant::now();
-    let err = handle.await.unwrap().expect_err("cancelled send must error");
+    let err = handle
+        .await
+        .unwrap()
+        .expect_err("cancelled send must error");
     assert!(is_interrupted(&err), "expected INTERRUPTED, got {err}");
     {
         let reqs = recorded.lock().unwrap();
@@ -119,7 +122,11 @@ async fn retry_after_header_is_honored() {
     // 429 + Retry-After: 1, then a good SSE reply — the retry must wait at
     // least the provider-stated second (default backoff is only 400ms).
     let responses = vec![
-        http_resp("429 Too Many Requests", "retry-after: 1\r\n", "rate limited"),
+        http_resp(
+            "429 Too Many Requests",
+            "retry-after: 1\r\n",
+            "rate limited",
+        ),
         http_resp(
             "200 OK",
             "content-type: text/event-stream\r\n",
@@ -168,7 +175,10 @@ async fn insufficient_quota_is_not_retried() {
         .send(request(), &mut noop, rx)
         .await
         .expect_err("quota failure must surface, not retry");
-    assert!(format!("{err:#}").contains("quota/billing exhausted"), "{err:#}");
+    assert!(
+        format!("{err:#}").contains("quota/billing exhausted"),
+        "{err:#}"
+    );
     assert_eq!(recorded.lock().unwrap().len(), 1, "no retry on quota error");
 }
 
@@ -196,7 +206,11 @@ async fn glm_insufficient_balance_is_not_retried() {
     let text = format!("{err:#}");
     assert!(text.contains("billing exhausted"), "{text}");
     assert!(text.contains("insufficient balance"), "{text}");
-    assert_eq!(recorded.lock().unwrap().len(), 1, "no retry on billing error");
+    assert_eq!(
+        recorded.lock().unwrap().len(),
+        1,
+        "no retry on billing error"
+    );
 }
 
 #[tokio::test]
@@ -286,7 +300,11 @@ async fn coding_host_is_memoized_for_the_process() {
     let (_tx, rx) = watch::channel(false);
     let mut noop = |_a: StreamApply| {};
     client.send(request(), &mut noop, rx.clone()).await.unwrap();
-    assert_eq!(recorded.lock().unwrap().len(), 2, "turn 1 discovers the host");
+    assert_eq!(
+        recorded.lock().unwrap().len(),
+        2,
+        "turn 1 discovers the host"
+    );
     client
         .send(request(), &mut noop, rx)
         .await
@@ -322,7 +340,10 @@ async fn cancel_interrupts_retry_sleep() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     tx.send(true).unwrap();
     let started = Instant::now();
-    let err = handle.await.unwrap().expect_err("cancelled send must error");
+    let err = handle
+        .await
+        .unwrap()
+        .expect_err("cancelled send must error");
     assert!(is_interrupted(&err), "expected INTERRUPTED, got {err}");
     assert!(
         started.elapsed() < Duration::from_secs(10),

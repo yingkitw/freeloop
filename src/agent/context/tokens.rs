@@ -428,7 +428,10 @@ mod tests {
             turn_calls: 3,
         };
         parent.merge_subagent(&child);
-        assert_eq!(parent.turn_prompt, 110, "child usage joins the parent's turn line");
+        assert_eq!(
+            parent.turn_prompt, 110,
+            "child usage joins the parent's turn line"
+        );
         assert_eq!(parent.turn_completion, 25);
         assert_eq!(parent.session_prompt, 110);
         assert_eq!(parent.session_completion, 25);

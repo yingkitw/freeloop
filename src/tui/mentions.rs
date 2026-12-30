@@ -21,7 +21,13 @@ pub fn mention_hint(input: &str, workdir: &Path) -> Option<String> {
     }
     matches.sort();
     if matches.len() <= HINT_SHOW {
-        return Some(matches.iter().map(|p| format!("@{p}")).collect::<Vec<_>>().join(" · "));
+        return Some(
+            matches
+                .iter()
+                .map(|p| format!("@{p}"))
+                .collect::<Vec<_>>()
+                .join(" · "),
+        );
     }
     let head: Vec<String> = matches
         .iter()
@@ -134,7 +140,8 @@ mod tests {
     }
 
     fn fixture(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("freeloop-mention-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("freeloop-mention-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("src")).unwrap();
         fs::create_dir_all(dir.join(".git/objects")).unwrap();
@@ -153,7 +160,11 @@ mod tests {
         let paths = list_workdir_paths(&dir);
         assert!(paths.iter().any(|p| p == "src/lib.rs"));
         assert!(paths.iter().any(|p| p == "src/"));
-        assert!(!paths.iter().any(|p| p.contains(".git") || p.contains("target")));
+        assert!(
+            !paths
+                .iter()
+                .any(|p| p.contains(".git") || p.contains("target"))
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

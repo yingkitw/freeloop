@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use agent_client_protocol::v1::schema::{
     ContentBlock, Plan, PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionId,
-    SessionNotification, SessionUpdate, TextContent, ToolCall, ToolCallStatus, ToolKind,
-    ToolCallUpdate, ToolCallUpdateFields, UsageUpdate,
+    SessionNotification, SessionUpdate, TextContent, ToolCall, ToolCallStatus, ToolCallUpdate,
+    ToolCallUpdateFields, ToolKind, UsageUpdate,
 };
 use agent_client_protocol::{Client, v1::ConnectionTo};
 use anyhow::{Result, anyhow};
@@ -101,9 +101,10 @@ pub async fn run_turn_v1(
                         if name == "todo_write"
                             && let Some(update) = plan_update(arguments)
                         {
-                            connection.send_notification(
-                                SessionNotification::new(session_id.clone(), update),
-                            )?;
+                            connection.send_notification(SessionNotification::new(
+                                session_id.clone(),
+                                update,
+                            ))?;
                         }
                     }
                     ObserveEvent::ToolEnd { body } => {
@@ -216,7 +217,9 @@ async fn ask_permission_v1(
         .filter_map(|p| p.content.as_ref())
         .filter(|c| {
             c.new_text.len() <= PREVIEW_TEXT_CAP
-                && c.old_text.as_ref().is_none_or(|o| o.len() <= PREVIEW_TEXT_CAP)
+                && c.old_text
+                    .as_ref()
+                    .is_none_or(|o| o.len() <= PREVIEW_TEXT_CAP)
         })
         .map(|c| {
             let mut diff = Diff::new(c.path.clone(), c.new_text.clone());
@@ -274,11 +277,8 @@ async fn answer_one_elicitation(
         }
         let request = agent_client_protocol::v1::schema::CreateElicitationRequest::new(
             agent_client_protocol::v1::schema::ElicitationFormMode::new(
-                agent_client_protocol::v1::schema::ElicitationSessionScope::new(
-                    session_id.clone(),
-                ),
-                agent_client_protocol::v1::schema::ElicitationSchema::new()
-                    .string("answer", true),
+                agent_client_protocol::v1::schema::ElicitationSessionScope::new(session_id.clone()),
+                agent_client_protocol::v1::schema::ElicitationSchema::new().string("answer", true),
             ),
             question,
         );
@@ -336,9 +336,7 @@ pub(crate) async fn send_usage_update(
 
 /// Parse `todo_write` arguments into items, for plan emission in both
 /// dialects. Empty lists and junk args yield `None`.
-pub(crate) fn todo_items(
-    arguments: &str,
-) -> Option<Vec<crate::tools::todo::TodoItem>> {
+pub(crate) fn todo_items(arguments: &str) -> Option<Vec<crate::tools::todo::TodoItem>> {
     let args = serde_json::from_str::<crate::tools::todo::TodoArgs>(arguments).ok()?;
     if args.items.is_empty() {
         return None;
@@ -384,7 +382,6 @@ pub fn send_chunk(
     };
     connection.send_notification(SessionNotification::new(session_id.clone(), update))
 }
-
 
 pub fn workdir_from_cwd(cwd: impl AsRef<Path>) -> PathBuf {
     let cwd = cwd.as_ref();
@@ -490,18 +487,18 @@ mod tests {
             answer_from_elicitation(&serde_json::json!({ "action": "cancel" })),
             ASK_USER_DECLINED
         );
-        assert!(answer_from_elicitation(&serde_json::json!({
-            "action": "accept",
-            "content": {}
-        })).starts_with("error:"));
+        assert!(
+            answer_from_elicitation(&serde_json::json!({
+                "action": "accept",
+                "content": {}
+            }))
+            .starts_with("error:")
+        );
     }
 
     #[test]
     fn resource_link_renders_uri() {
-        let link = agent_client_protocol::v1::schema::ResourceLink::new(
-            "r",
-            "file:///x.rs",
-        );
+        let link = agent_client_protocol::v1::schema::ResourceLink::new("r", "file:///x.rs");
         let blocks = vec![ContentBlock::ResourceLink(link)];
         assert_eq!(prompt_text(&blocks).unwrap(), "[resource] file:///x.rs");
     }
@@ -552,11 +549,8 @@ mod tests {
     }
 
     fn usage_agent(model: &str) -> Agent {
-        let client = crate::provider::LlmClient::new(
-            "http://127.0.0.1".into(),
-            "k".into(),
-            model.into(),
-        );
+        let client =
+            crate::provider::LlmClient::new("http://127.0.0.1".into(), "k".into(), model.into());
         Agent::new(
             client,
             Arc::from(Path::new(".")),

@@ -71,7 +71,11 @@ impl Acp {
                 }
             }
         });
-        Acp { child, stdin, lines: rx }
+        Acp {
+            child,
+            stdin,
+            lines: rx,
+        }
     }
 
     fn send(&mut self, v: serde_json::Value) {
@@ -122,8 +126,10 @@ fn acp_v1_full_session_lifecycle() {
     let (base, _reqs) = serve_bodies_then_hang(vec![sse_text("acp hello")]);
     let mut acp = Acp::spawn(&home, &base, &[]);
 
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize",
-        "params":{"protocolVersion":1,"clientCapabilities":{}}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize",
+        "params":{"protocolVersion":1,"clientCapabilities":{}}}),
+    );
     let init = acp.wait(|m| m["id"] == 0);
     assert_eq!(init["result"]["protocolVersion"], 1, "init: {init}");
     assert_eq!(init["result"]["agentInfo"]["name"], "freeloop");
@@ -132,8 +138,10 @@ fn acp_v1_full_session_lifecycle() {
         "load: {init}"
     );
 
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":1,"method":"session/new",
-        "params":{"cwd":home,"mcpServers":[]}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"session/new",
+        "params":{"cwd":home,"mcpServers":[]}}),
+    );
     let new = acp.wait(|m| m["id"] == 1);
     let sid = new["result"]["sessionId"].as_str().unwrap().to_string();
     assert!(!sid.is_empty(), "new: {new}");
@@ -146,9 +154,8 @@ fn acp_v1_full_session_lifecycle() {
             .is_some_and(|ms| ms.iter().any(|m| m["id"] == "plan")),
         "modes: {modes}"
     );
-    let commands = acp.wait(|m| {
-        m["params"]["update"]["sessionUpdate"] == "available_commands_update"
-    });
+    let commands =
+        acp.wait(|m| m["params"]["update"]["sessionUpdate"] == "available_commands_update");
     let cmds = commands["params"]["update"]["availableCommands"]
         .as_array()
         .expect("available commands array");
@@ -170,8 +177,10 @@ fn acp_v1_full_session_lifecycle() {
     assert!(initial_usage["params"]["update"]["used"].as_u64().unwrap() > 0);
 
     // Prompt: streamed agent_message_chunk updates + end_turn response.
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/prompt",
-        "params":{"sessionId":sid,"prompt":[{"type":"text","text":"hi"}]}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/prompt",
+        "params":{"sessionId":sid,"prompt":[{"type":"text","text":"hi"}]}}),
+    );
     let frames = acp.drain_until(|m| m["id"] == 2);
     let streamed: String = frames
         .iter()
@@ -189,11 +198,15 @@ fn acp_v1_full_session_lifecycle() {
     assert!(usage["params"]["update"]["used"].as_u64().unwrap() > 0);
 
     // Cancel: the hanging second request must end with stopReason=cancelled.
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":3,"method":"session/prompt",
-        "params":{"sessionId":sid,"prompt":[{"type":"text","text":"hang"}]}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":3,"method":"session/prompt",
+        "params":{"sessionId":sid,"prompt":[{"type":"text","text":"hang"}]}}),
+    );
     std::thread::sleep(Duration::from_millis(800)); // let the turn arm
-    acp.send(serde_json::json!({"jsonrpc":"2.0","method":"session/cancel",
-        "params":{"sessionId":sid}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","method":"session/cancel",
+        "params":{"sessionId":sid}}),
+    );
     let resp = acp.wait(|m| m["id"] == 3);
     assert_eq!(resp["result"]["stopReason"], "cancelled", "resp: {resp}");
 
@@ -208,40 +221,57 @@ fn acp_v1_full_session_lifecycle() {
         .filter(|m| m["method"] == "session/update")
         .filter_map(|m| m["params"]["update"]["content"]["text"].as_str())
         .collect();
-    assert!(streamed.contains("memory added (project)"), "streamed: {streamed}");
+    assert!(
+        streamed.contains("memory added (project)"),
+        "streamed: {streamed}"
+    );
     assert_eq!(frames.last().unwrap()["result"]["stopReason"], "end_turn");
     assert!(home.join(".freeloop/memory.json").is_file());
 
     // Context-changing built-ins emit a fresh usage update even though no
     // model turn runs — otherwise clients keep showing pre-clear pressure.
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":35,"method":"session/prompt",
-        "params":{"sessionId":sid,"prompt":[{"type":"text","text":"/clear"}]}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":35,"method":"session/prompt",
+        "params":{"sessionId":sid,"prompt":[{"type":"text","text":"/clear"}]}}),
+    );
     let frames = acp.drain_until(|m| m["id"] == 35);
     assert!(
-        frames.iter().any(|m| m["params"]["update"]["sessionUpdate"] == "usage_update"),
+        frames
+            .iter()
+            .any(|m| m["params"]["update"]["sessionUpdate"] == "usage_update"),
         "/clear frames: {frames:?}"
     );
 
     // session/set_mode flips the read-only flag; the client learns it via
     // a current_mode_update notification, not the response body.
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":4,"method":"session/set_mode",
-        "params":{"sessionId":sid,"modeId":"plan"}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":4,"method":"session/set_mode",
+        "params":{"sessionId":sid,"modeId":"plan"}}),
+    );
     let frames = acp.drain_until(|m| m["id"] == 4);
     assert!(
-        frames.iter().any(|m| m["params"]["update"]["sessionUpdate"]
-            == "current_mode_update"
-            && m["params"]["update"]["currentModeId"] == "plan"),
+        frames.iter().any(
+            |m| m["params"]["update"]["sessionUpdate"] == "current_mode_update"
+                && m["params"]["update"]["currentModeId"] == "plan"
+        ),
         "frames: {frames:?}"
     );
     assert!(
-        frames.iter().any(|m| m["params"]["update"]["sessionUpdate"] == "usage_update"),
+        frames
+            .iter()
+            .any(|m| m["params"]["update"]["sessionUpdate"] == "usage_update"),
         "set_mode usage frames: {frames:?}"
     );
-    assert!(frames.last().unwrap()["result"].is_object(), "set_mode: {frames:?}");
+    assert!(
+        frames.last().unwrap()["result"].is_object(),
+        "set_mode: {frames:?}"
+    );
 
     // An unadvertised mode is an error, not a silent accept.
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":5,"method":"session/set_mode",
-        "params":{"sessionId":sid,"modeId":"bogus"}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":5,"method":"session/set_mode",
+        "params":{"sessionId":sid,"modeId":"bogus"}}),
+    );
     let resp = acp.wait(|m| m["id"] == 5);
     assert!(resp["error"].is_object(), "bogus mode: {resp}");
 
@@ -286,8 +316,9 @@ fn acp_v1_ask_user_round_trips_through_form_elicitation() {
     }));
     let frames = acp.drain_until(|m| m["id"] == 2);
     assert!(
-        frames.iter().any(|m| m["params"]["update"]["title"]
-            == "tool result: src/main.rs"),
+        frames
+            .iter()
+            .any(|m| m["params"]["update"]["title"] == "tool result: src/main.rs"),
         "tool result should contain the user's answer: {frames:?}"
     );
     assert_eq!(frames.last().unwrap()["result"]["stopReason"], "end_turn");
@@ -335,7 +366,8 @@ fn acp_v1_ask_user_without_negotiated_form_fails_closed() {
 fn acp_v1_cancel_interrupts_pending_ask_user_elicitation() {
     let home = tmp("v1-elicitation-cancel");
     let ask_args = serde_json::json!({"question":"Which file?"}).to_string();
-    let (base, _reqs) = serve_bodies_then_hang(vec![sse_calls(&[("call-1", "ask_user", &ask_args)])]);
+    let (base, _reqs) =
+        serve_bodies_then_hang(vec![sse_calls(&[("call-1", "ask_user", &ask_args)])]);
     let mut acp = Acp::spawn(&home, &base, &[]);
     acp.send(serde_json::json!({
         "jsonrpc":"2.0","id":0,"method":"initialize",
@@ -402,8 +434,9 @@ fn acp_v2_ask_user_round_trips_through_form_elicitation() {
             && m["params"]["update"]["state"] == "idle"
     });
     assert!(
-        frames.iter().any(|m| m["params"]["update"]["title"]
-            == "tool result: src/main.rs"),
+        frames
+            .iter()
+            .any(|m| m["params"]["update"]["title"] == "tool result: src/main.rs"),
         "tool result should contain the user's answer: {frames:?}"
     );
     let _ = acp.child.kill();
@@ -456,13 +489,24 @@ fn acp_v1_write_file_requires_permission_and_allow_executes() {
     assert!(kinds.contains(&"allow_once") && kinds.contains(&"reject_once"));
     // Informed consent travels the wire: the pre-execution diff rides as
     // native content blocks — new file means oldText absent, newText exact.
-    let content = perm["params"]["toolCall"]["content"].as_array().unwrap_or_else(|| {
-        panic!("permission request carries no diff content: {}", perm["params"])
-    });
-    let diff = content.iter().find(|c| c["type"] == "diff").expect("a diff block");
+    let content = perm["params"]["toolCall"]["content"]
+        .as_array()
+        .unwrap_or_else(|| {
+            panic!(
+                "permission request carries no diff content: {}",
+                perm["params"]
+            )
+        });
+    let diff = content
+        .iter()
+        .find(|c| c["type"] == "diff")
+        .expect("a diff block");
     assert_eq!(diff["path"], "out.txt");
     assert_eq!(diff["newText"], "hello");
-    assert!(diff.get("oldText").is_none_or(|o| o.is_null()), "creation has no oldText");
+    assert!(
+        diff.get("oldText").is_none_or(|o| o.is_null()),
+        "creation has no oldText"
+    );
     assert!(
         !home.join("out.txt").exists(),
         "write executed before approval"
@@ -549,7 +593,9 @@ fn acp_v1_write_always_allow_skips_later_prompts() {
     }));
     let frames = acp.drain_until(|m| m["id"] == 3);
     assert!(
-        !frames.iter().any(|m| m["method"] == "session/request_permission"),
+        !frames
+            .iter()
+            .any(|m| m["method"] == "session/request_permission"),
         "always-allow must suppress later prompts: {frames:?}"
     );
     assert_eq!(std::fs::read_to_string(home.join("two.txt")).unwrap(), "2");
@@ -593,10 +639,15 @@ fn acp_v1_write_file_reject_denies_the_write() {
     let frames = acp.drain_until(|m| m["id"] == 2);
     assert!(
         frames.iter().any(|m| m["params"]["update"]["title"]
-            .as_str().unwrap_or("").contains("user denied file write")),
+            .as_str()
+            .unwrap_or("")
+            .contains("user denied file write")),
         "denial should reach the model as the tool result: {frames:?}"
     );
-    assert!(!home.join("out.txt").exists(), "rejected write must not land");
+    assert!(
+        !home.join("out.txt").exists(),
+        "rejected write must not land"
+    );
     let _ = acp.child.kill();
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -632,11 +683,18 @@ fn acp_v2_write_file_requires_permission() {
         .iter()
         .map(|o| o["kind"].as_str().unwrap())
         .collect();
-    assert!(kinds.contains(&"allow_once") && kinds.contains(&"allow_always") && kinds.contains(&"reject_once"));
+    assert!(
+        kinds.contains(&"allow_once")
+            && kinds.contains(&"allow_always")
+            && kinds.contains(&"reject_once")
+    );
     // v2's rich channel is the markdown description: unified diff in a
     // fenced block, new file content visible before approval.
     let desc = perm["params"]["description"].as_str().unwrap_or_else(|| {
-        panic!("v2 permission carries no diff description: {}", perm["params"])
+        panic!(
+            "v2 permission carries no diff description: {}",
+            perm["params"]
+        )
     });
     assert!(desc.contains("```diff"), "description: {desc}");
     assert!(desc.contains("+hello"), "description: {desc}");
@@ -674,33 +732,42 @@ fn acp_v2_write_file_requires_permission() {
 fn acp_v1_session_load_replays_and_restores_context() {
     let home = tmp("v1-load");
     // Two turns: "acp hello" then, post-load, "reloaded".
-    let (base, recorded) =
-        support::serve_bodies(vec![sse_text("acp hello"), sse_text("reloaded")]);
+    let (base, recorded) = support::serve_bodies(vec![sse_text("acp hello"), sse_text("reloaded")]);
     let mut acp = Acp::spawn(&home, &base, &[]);
 
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize",
-        "params":{"protocolVersion":1,"clientCapabilities":{}}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize",
+        "params":{"protocolVersion":1,"clientCapabilities":{}}}),
+    );
     acp.wait(|m| m["id"] == 0);
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":1,"method":"session/new",
-        "params":{"cwd":home,"mcpServers":[]}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"session/new",
+        "params":{"cwd":home,"mcpServers":[]}}),
+    );
     let new = acp.wait(|m| m["id"] == 1);
     let sid = new["result"]["sessionId"].as_str().unwrap().to_string();
 
     // One completed turn → session is persisted under the workdir key.
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/prompt",
-        "params":{"sessionId":sid,"prompt":[{"type":"text","text":"hi"}]}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/prompt",
+        "params":{"sessionId":sid,"prompt":[{"type":"text","text":"hi"}]}}),
+    );
     acp.wait(|m| m["id"] == 2);
 
     // session/load: replayed transcript chunks arrive before the response,
     // and the client-supplied session id is honored.
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":3,"method":"session/load",
-        "params":{"cwd":home,"sessionId":"load-1","mcpServers":[]}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":3,"method":"session/load",
+        "params":{"cwd":home,"sessionId":"load-1","mcpServers":[]}}),
+    );
     let frames = acp.drain_until(|m| m["id"] == 3);
     let kinds: Vec<String> = frames
         .iter()
         .filter(|m| m["method"] == "session/update")
         .filter_map(|m| {
-            m["params"]["update"]["sessionUpdate"].as_str().map(str::to_string)
+            m["params"]["update"]["sessionUpdate"]
+                .as_str()
+                .map(str::to_string)
         })
         .collect();
     assert!(
@@ -724,8 +791,10 @@ fn acp_v1_session_load_replays_and_restores_context() {
 
     // The loaded session answers under its new id — and the provider
     // request proves the restored api_history reached the wire.
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":4,"method":"session/prompt",
-        "params":{"sessionId":"load-1","prompt":[{"type":"text","text":"again"}]}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":4,"method":"session/prompt",
+        "params":{"sessionId":"load-1","prompt":[{"type":"text","text":"again"}]}}),
+    );
     let frames = acp.drain_until(|m| m["id"] == 4);
     let streamed: String = frames
         .iter()
@@ -750,13 +819,17 @@ fn acp_v2_full_session_lifecycle() {
     let (base, _reqs) = serve_bodies_then_hang(vec![sse_text("acp v2 hello")]);
     let mut acp = Acp::spawn(&home, &base, &["--protocol", "v2"]);
 
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize",
-        "params":{"protocolVersion":2,"info":{"name":"t","version":"0"},"capabilities":{}}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize",
+        "params":{"protocolVersion":2,"info":{"name":"t","version":"0"},"capabilities":{}}}),
+    );
     let init = acp.wait(|m| m["id"] == 0);
     assert_eq!(init["result"]["protocolVersion"], 2, "init: {init}");
 
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":1,"method":"session/new",
-        "params":{"cwd":home,"mcpServers":[]}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"session/new",
+        "params":{"cwd":home,"mcpServers":[]}}),
+    );
     let new = acp.wait(|m| m["id"] == 1);
     let sid = new["result"]["sessionId"].as_str().unwrap().to_string();
     let initial_usage = acp.wait(|m| m["params"]["update"]["sessionUpdate"] == "usage_update");
@@ -764,8 +837,10 @@ fn acp_v2_full_session_lifecycle() {
 
     // v2 prompt returns messageId immediately; the turn result streams as
     // state_update idle notifications carrying stopReason.
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/prompt",
-        "params":{"sessionId":sid,"prompt":[{"type":"text","text":"hi"}]}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/prompt",
+        "params":{"sessionId":sid,"prompt":[{"type":"text","text":"hi"}]}}),
+    );
     let ack = acp.wait(|m| m["id"] == 2);
     assert!(ack["result"]["messageId"].is_string(), "ack: {ack}");
     let frames = acp.drain_until(|m| {
@@ -786,12 +861,16 @@ fn acp_v2_full_session_lifecycle() {
         .expect("usage_update frame");
     assert_eq!(usage["params"]["update"]["size"], 262_144, "usage: {usage}");
 
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":3,"method":"session/prompt",
-        "params":{"sessionId":sid,"prompt":[{"type":"text","text":"hang"}]}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":3,"method":"session/prompt",
+        "params":{"sessionId":sid,"prompt":[{"type":"text","text":"hang"}]}}),
+    );
     let _ = acp.wait(|m| m["id"] == 3);
     acp.wait(|m| m["params"]["update"]["state"] == "running");
-    acp.send(serde_json::json!({"jsonrpc":"2.0","method":"session/cancel",
-        "params":{"sessionId":sid}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","method":"session/cancel",
+        "params":{"sessionId":sid}}),
+    );
     let idle = acp.wait(|m| {
         m["params"]["update"]["sessionUpdate"] == "state_update"
             && m["params"]["update"]["state"] == "idle"
@@ -802,20 +881,28 @@ fn acp_v2_full_session_lifecycle() {
     );
 
     // session/resume: same workdir persistence as v1 `session/load`.
-    acp.send(serde_json::json!({"jsonrpc":"2.0","id":4,"method":"session/resume",
-        "params":{"sessionId":"resume-1","cwd":home,"replayFrom":{"type":"start"}}}));
+    acp.send(
+        serde_json::json!({"jsonrpc":"2.0","id":4,"method":"session/resume",
+        "params":{"sessionId":"resume-1","cwd":home,"replayFrom":{"type":"start"}}}),
+    );
     let frames = acp.drain_until(|m| m["id"] == 4);
     assert!(
-        frames.iter().any(|m| {
-            m["params"]["update"]["sessionUpdate"] == "agent_message_chunk"
-        }),
+        frames
+            .iter()
+            .any(|m| { m["params"]["update"]["sessionUpdate"] == "agent_message_chunk" }),
         "replay should include agent text: {frames:?}"
     );
     assert!(
-        frames.iter().any(|m| m["params"]["update"]["sessionUpdate"] == "replay_complete"),
+        frames
+            .iter()
+            .any(|m| m["params"]["update"]["sessionUpdate"] == "replay_complete"),
         "replay should end with replay_complete: {frames:?}"
     );
-    assert!(frames.last().unwrap()["result"].is_object(), "resume: {:?}", frames.last());
+    assert!(
+        frames.last().unwrap()["result"].is_object(),
+        "resume: {:?}",
+        frames.last()
+    );
 
     let _ = acp.child.kill();
     let _ = std::fs::remove_dir_all(&home);

@@ -15,13 +15,13 @@ pub use context::tokens::{
 };
 
 use crate::chat::{ApiMessage, ApiRole, ChatRequest, TokenUsage, UiMessage, UiRole};
-use crate::session::SessionFile;
 use crate::provider::{LlmClient, ModelClient};
+use crate::session::SessionFile;
 use crate::skills::SkillCatalog;
 use crate::tools::ShellPolicy;
-use prompt::system_prompt;
 use context::tokens::turn_usage_line;
 use helpers::remove_trailing_empty_assistant;
+use prompt::system_prompt;
 
 pub enum ObserveEvent<'a> {
     /// HTTP/stream not yet delivering tokens (user-visible wait).
@@ -63,10 +63,16 @@ pub struct QueuedLine {
 
 impl QueuedLine {
     pub fn steer(text: impl Into<String>) -> Self {
-        Self { text: text.into(), pipeline: false }
+        Self {
+            text: text.into(),
+            pipeline: false,
+        }
     }
     pub fn pipeline(text: impl Into<String>) -> Self {
-        Self { text: text.into(), pipeline: true }
+        Self {
+            text: text.into(),
+            pipeline: true,
+        }
     }
 }
 
@@ -226,11 +232,19 @@ impl Agent {
         agent
     }
 
-    pub fn new(client: impl ModelClient + 'static, workdir: Arc<Path>, shell_policy: ShellPolicy) -> Self {
+    pub fn new(
+        client: impl ModelClient + 'static,
+        workdir: Arc<Path>,
+        shell_policy: ShellPolicy,
+    ) -> Self {
         Self::new_inner(Arc::new(client), workdir, shell_policy)
     }
 
-    fn new_inner(client: Arc<dyn ModelClient>, workdir: Arc<Path>, shell_policy: ShellPolicy) -> Self {
+    fn new_inner(
+        client: Arc<dyn ModelClient>,
+        workdir: Arc<Path>,
+        shell_policy: ShellPolicy,
+    ) -> Self {
         let mut api_history = Vec::new();
         let skill_catalog = SkillCatalog::default();
         api_history.push(ApiMessage::system(system_prompt(
@@ -314,19 +328,23 @@ impl Agent {
         }
         if !cfg.mcp.is_empty() {
             agent.mcp_names = cfg.mcp.keys().cloned().collect();
-            agent.mcp = Some(Arc::new(tokio::sync::Mutex::new(crate::mcp::McpManager::new(
-                cfg.mcp.clone(),
-                cfg.shell_policy.sandbox().clone(),
-                cfg.workdir.clone(),
-            ))));
+            agent.mcp = Some(Arc::new(tokio::sync::Mutex::new(
+                crate::mcp::McpManager::new(
+                    cfg.mcp.clone(),
+                    cfg.shell_policy.sandbox().clone(),
+                    cfg.workdir.clone(),
+                ),
+            )));
             agent.ensure_system_prompt();
         }
         if !cfg.lsp.is_empty() {
-            agent.lsp = Some(Arc::new(tokio::sync::Mutex::new(crate::lsp::LspManager::new(
-                cfg.lsp.clone(),
-                cfg.workdir.clone(),
-                cfg.shell_policy.sandbox().clone(),
-            ))));
+            agent.lsp = Some(Arc::new(tokio::sync::Mutex::new(
+                crate::lsp::LspManager::new(
+                    cfg.lsp.clone(),
+                    cfg.workdir.clone(),
+                    cfg.shell_policy.sandbox().clone(),
+                ),
+            )));
         }
         agent
     }
@@ -369,14 +387,18 @@ impl Agent {
             let elapsed = self
                 .turn_started
                 .take()
-                .map(|t| format!(" · {}", crate::chat::fmt_elapsed(t.elapsed().as_millis() as u64)))
+                .map(|t| {
+                    format!(
+                        " · {}",
+                        crate::chat::fmt_elapsed(t.elapsed().as_millis() as u64)
+                    )
+                })
                 .unwrap_or_default();
             self.push_system(format!("{line}{elapsed}"));
         } else {
             self.turn_started = None;
         }
     }
-
 
     pub fn restore_session(&mut self, saved: SessionFile) {
         self.active_user_expansion = None;
@@ -917,14 +939,14 @@ mod streaming_tests {
     #[test]
     fn from_config_wires_fallback_and_weak() {
         let cfg = crate::config::AppConfig {
-                                     model: "main".into(),
-                                     fallback_model: Some("fb".into()),
-                                     weak_model: Some("weak".into()),
-                                     thinking: Some("high".into()),
-                                     base_url: "http://x".into(),
-                                     api_key: "k".into(),
-                                     ..crate::config::AppConfig::test()
-                                 };
+            model: "main".into(),
+            fallback_model: Some("fb".into()),
+            weak_model: Some("weak".into()),
+            thinking: Some("high".into()),
+            base_url: "http://x".into(),
+            api_key: "k".into(),
+            ..crate::config::AppConfig::test()
+        };
         let agent = Agent::from_config(&cfg, Arc::from(Path::new(".")));
         assert_eq!(agent.client.model(), "main");
         assert!(agent.fallback_client.is_some());
@@ -1097,10 +1119,7 @@ mod streaming_tests {
             version: 1,
             workdir: std::path::PathBuf::from("."),
             api_history: vec![ApiMessage::user("u")],
-            ui_history: vec![
-                UiMessage::with_role(UiRole::User, "u"),
-                diff_row,
-            ],
+            ui_history: vec![UiMessage::with_role(UiRole::User, "u"), diff_row],
             token_stats: Default::default(),
             branches: vec![],
             digest_facts: vec![],
@@ -1188,7 +1207,10 @@ mod streaming_tests {
     fn apply_summary_replaces_facts_chains_and_caps() {
         let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());
         let mut agent = Agent::new(client, Arc::from(Path::new(".")), ShellPolicy::default());
-        assert!(!agent.queue_summary(None), "no digest yet — nothing to summarize");
+        assert!(
+            !agent.queue_summary(None),
+            "no digest yet — nothing to summarize"
+        );
 
         agent.push_digest_fact("- asked: \"task a\"".into());
         agent.apply_summary_text("## Goal\nship task a".into());
@@ -1238,10 +1260,12 @@ mod streaming_tests {
         assert_eq!(agent.digest_facts(), &["## Goal\nresumed task".to_string()]);
         // …and the restored digest reaches the wire system prompt.
         let wire = agent.messages_for_request();
-        assert!(wire[0]
-            .text_content()
-            .unwrap()
-            .contains("earlier conversation digest"));
+        assert!(
+            wire[0]
+                .text_content()
+                .unwrap()
+                .contains("earlier conversation digest")
+        );
     }
 
     #[test]

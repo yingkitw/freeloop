@@ -114,8 +114,7 @@ async fn ask_user_routes_through_independent_acp_channel() {
 
     let g = agent.lock().await;
     assert!(g.ui_messages().iter().any(|m| {
-        m.tool_call.as_ref().is_some_and(|t| t.name == "ask_user")
-            && m.content == "a.rs"
+        m.tool_call.as_ref().is_some_and(|t| t.name == "ask_user") && m.content == "a.rs"
     }));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -138,8 +137,10 @@ async fn ask_user_fails_closed_headless() {
         .unwrap();
 
     let g = agent.lock().await;
-    assert!(g.ui_messages().iter().any(|m| m
-        .content
-        .contains("ask_user is unavailable in this run")));
+    assert!(
+        g.ui_messages()
+            .iter()
+            .any(|m| m.content.contains("ask_user is unavailable in this run"))
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -44,9 +44,7 @@ fn pattern_matches(pat: &str, rel: &str, is_dir: bool) -> bool {
     if pat.contains('*') {
         return glob_simple(pat, rel);
     }
-    rel == pat
-        || rel.ends_with(&format!("/{pat}"))
-        || rel.starts_with(&format!("{pat}/"))
+    rel == pat || rel.ends_with(&format!("/{pat}")) || rel.starts_with(&format!("{pat}/"))
 }
 
 fn glob_simple(pat: &str, rel: &str) -> bool {

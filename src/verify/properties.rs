@@ -5,9 +5,9 @@ use std::path::Path;
 
 use proptest::prelude::*;
 
-use crate::config::{validate_read_path, validate_work_path};
-use crate::agent::context::wire::{stamp_model_label, MODEL_LABEL_MARKER};
+use crate::agent::context::wire::{MODEL_LABEL_MARKER, stamp_model_label};
 use crate::chat::ApiMessage;
+use crate::config::{validate_read_path, validate_work_path};
 use crate::tools::redact::redact_secrets;
 use crate::tools::shell::{escape_controls, strip_ansi};
 use crate::tools::truncate_bytes;

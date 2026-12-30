@@ -37,12 +37,16 @@ pub fn path() -> PathBuf {
 #[cfg(test)]
 fn test_path() -> Option<PathBuf> {
     static TEST_PATH: OnceLock<PathBuf> = OnceLock::new();
-    Some(TEST_PATH.get_or_init(|| {
-        let d = std::env::temp_dir()
-            .join(format!("freeloop-lib-test-errors-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&d);
-        d.join("errors.log")
-    }).clone())
+    Some(
+        TEST_PATH
+            .get_or_init(|| {
+                let d = std::env::temp_dir()
+                    .join(format!("freeloop-lib-test-errors-{}", std::process::id()));
+                let _ = std::fs::create_dir_all(&d);
+                d.join("errors.log")
+            })
+            .clone(),
+    )
 }
 
 /// Best-effort logging: diagnostics must never make the agent fail.
@@ -164,7 +168,10 @@ mod tests {
         let text = std::fs::read_to_string(&log).unwrap();
         let record: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
         assert!(rotated.exists());
-        assert_eq!(record["error"].as_str().unwrap().chars().count(), MAX_MESSAGE_CHARS);
+        assert_eq!(
+            record["error"].as_str().unwrap().chars().count(),
+            MAX_MESSAGE_CHARS
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

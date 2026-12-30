@@ -247,23 +247,69 @@ mod tests {
         const STREAMING: Option<&str> = Some("streaming");
         const THINKING: Option<&str> = Some("thinking\u{2026}");
         const TABLE: &[Row] = &[
-            Row { before: "starting…", chars: 0, live: None, after: "waiting for tokens…", stream_chars: 0 },
-            Row { before: "starting…", chars: 3, live: STREAMING, after: "streaming", stream_chars: 3 },
-            Row { before: "calling model…", chars: 0, live: None, after: "calling model…", stream_chars: 0 },
-            Row { before: "tool: read_file…", chars: 0, live: None, after: "tool: read_file…", stream_chars: 0 },
+            Row {
+                before: "starting…",
+                chars: 0,
+                live: None,
+                after: "waiting for tokens…",
+                stream_chars: 0,
+            },
+            Row {
+                before: "starting…",
+                chars: 3,
+                live: STREAMING,
+                after: "streaming",
+                stream_chars: 3,
+            },
+            Row {
+                before: "calling model…",
+                chars: 0,
+                live: None,
+                after: "calling model…",
+                stream_chars: 0,
+            },
+            Row {
+                before: "tool: read_file…",
+                chars: 0,
+                live: None,
+                after: "tool: read_file…",
+                stream_chars: 0,
+            },
             // The clobber pin, corrected: stale chars during a tool run no
             // longer claim "streaming".
-            Row { before: "tool: read_file…", chars: 10, live: None, after: "tool: read_file…", stream_chars: 10 },
+            Row {
+                before: "tool: read_file…",
+                chars: 10,
+                live: None,
+                after: "tool: read_file…",
+                stream_chars: 10,
+            },
             // Reasoning streams: the phase names it, the stale count hides
             // (the live [think] row carries the reasoning volume marker).
-            Row { before: "calling model…", chars: 0, live: THINKING, after: "thinking…", stream_chars: 0 },
-            Row { before: "tool: read_file…", chars: 500, live: THINKING, after: "thinking…", stream_chars: 0 },
+            Row {
+                before: "calling model…",
+                chars: 0,
+                live: THINKING,
+                after: "thinking…",
+                stream_chars: 0,
+            },
+            Row {
+                before: "tool: read_file…",
+                chars: 500,
+                live: THINKING,
+                after: "thinking…",
+                stream_chars: 0,
+            },
         ];
         for row in TABLE {
             let mut app = test_app(row.before);
             assert!(apply_stream_refresh(&mut app, row.chars, row.live));
             assert_eq!(app.status, row.after, "before={}", row.before);
-            assert_eq!(app.stream_chars, row.stream_chars, "chars for {}", row.before);
+            assert_eq!(
+                app.stream_chars, row.stream_chars,
+                "chars for {}",
+                row.before
+            );
         }
     }
 
@@ -276,14 +322,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());
-        let mut inner = crate::agent::Agent::new(
-            client,
-            Arc::from(dir.as_path()),
-            ShellPolicy::default(),
-        );
+        let mut inner =
+            crate::agent::Agent::new(client, Arc::from(dir.as_path()), ShellPolicy::default());
         // A session is only persistable once something happened —
         // simulate a turn in progress.
-        inner.api_history.push(crate::chat::ApiMessage::user("long task"));
+        inner
+            .api_history
+            .push(crate::chat::ApiMessage::user("long task"));
         inner
             .ui_history
             .lock()
@@ -320,11 +365,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());
-        let mut inner = crate::agent::Agent::new(
-            client,
-            Arc::from(dir.as_path()),
-            ShellPolicy::default(),
-        );
+        let mut inner =
+            crate::agent::Agent::new(client, Arc::from(dir.as_path()), ShellPolicy::default());
         inner.push_digest_fact("- asked: \"task a\"".into());
         let agent = Arc::new(Mutex::new(inner));
         let mut app = test_app("starting…");
@@ -365,11 +407,7 @@ mod tests {
         {
             let g = agent.blocking_lock();
             assert_eq!(g.digest_facts(), &["## Goal\nship it".to_string()]);
-            let notes: Vec<String> = g
-                .ui_messages()
-                .iter()
-                .map(|m| m.content.clone())
-                .collect();
+            let notes: Vec<String> = g.ui_messages().iter().map(|m| m.content.clone()).collect();
             assert!(notes.iter().any(|s| s.contains("mechanical digest kept")));
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -382,11 +420,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());
-        let inner = crate::agent::Agent::new(
-            client,
-            Arc::from(dir.as_path()),
-            ShellPolicy::default(),
-        );
+        let inner =
+            crate::agent::Agent::new(client, Arc::from(dir.as_path()), ShellPolicy::default());
         inner
             .ui_history
             .lock()
@@ -415,7 +450,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());
-        let inner = crate::agent::Agent::new(client, Arc::from(dir.as_path()), ShellPolicy::default());
+        let inner =
+            crate::agent::Agent::new(client, Arc::from(dir.as_path()), ShellPolicy::default());
         let agent = Arc::new(Mutex::new(inner));
         let mut app = test_app("ready");
 
@@ -427,16 +463,24 @@ mod tests {
         assert!(handle_agent_event(
             &agent,
             &mut app,
-            AgentEvent::BtwAnswered(Ok(("cache is cold because nothing warmed it".into(), stats)))
+            AgentEvent::BtwAnswered(Ok((
+                "cache is cold because nothing warmed it".into(),
+                stats
+            )))
         ));
         {
             let g = agent.blocking_lock();
             assert_eq!(g.token_stats.session_prompt, 110);
             assert_eq!(g.token_stats.session_completion, 25);
-            assert_eq!(g.token_stats.last_prompt, 0, "a side question is not a parent step");
-            let notes: Vec<String> =
-                g.ui_messages().iter().map(|m| m.content.clone()).collect();
-            assert!(notes.iter().any(|s| s.contains("btw: cache is cold")), "{notes:?}");
+            assert_eq!(
+                g.token_stats.last_prompt, 0,
+                "a side question is not a parent step"
+            );
+            let notes: Vec<String> = g.ui_messages().iter().map(|m| m.content.clone()).collect();
+            assert!(
+                notes.iter().any(|s| s.contains("btw: cache is cold")),
+                "{notes:?}"
+            );
         }
 
         assert!(handle_agent_event(
@@ -446,9 +490,13 @@ mod tests {
         ));
         {
             let g = agent.blocking_lock();
-            let notes: Vec<String> =
-                g.ui_messages().iter().map(|m| m.content.clone()).collect();
-            assert!(notes.iter().any(|s| s.contains("btw failed: provider down")), "{notes:?}");
+            let notes: Vec<String> = g.ui_messages().iter().map(|m| m.content.clone()).collect();
+            assert!(
+                notes
+                    .iter()
+                    .any(|s| s.contains("btw failed: provider down")),
+                "{notes:?}"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -513,10 +561,7 @@ mod tests {
         )));
         let mut app = test_app("");
 
-        let steps: &[(&str, &str)] = &[
-            ("model_wait", "calling model…"),
-            ("delta", "streaming"),
-        ];
+        let steps: &[(&str, &str)] = &[("model_wait", "calling model…"), ("delta", "streaming")];
 
         for &(step, want_status) in steps {
             if step == "delta" {
@@ -579,8 +624,14 @@ mod tests {
             ShellPolicy::default(),
         )));
         let mut app = test_app("busy");
-        app.queued.lock().unwrap().push_back(crate::agent::QueuedLine::steer("first"));
-        app.queued.lock().unwrap().push_back(crate::agent::QueuedLine::steer("second"));
+        app.queued
+            .lock()
+            .unwrap()
+            .push_back(crate::agent::QueuedLine::steer("first"));
+        app.queued
+            .lock()
+            .unwrap()
+            .push_back(crate::agent::QueuedLine::steer("second"));
 
         handle_agent_event(&agent, &mut app, AgentEvent::Interrupted);
 

@@ -78,7 +78,13 @@ async fn plan_mode_denies_writes_and_shell_but_reads() {
         .ui_messages()
         .iter()
         .filter(|m| m.tool_call.is_some())
-        .map(|m| format!("{}:{}", m.tool_call.as_ref().map(|t| t.name.as_str()).unwrap_or(""), m.content))
+        .map(|m| {
+            format!(
+                "{}:{}",
+                m.tool_call.as_ref().map(|t| t.name.as_str()).unwrap_or(""),
+                m.content
+            )
+        })
         .collect();
     assert!(
         bodies.iter().take(2).all(|b| b.contains("plan mode")),

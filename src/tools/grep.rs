@@ -5,8 +5,6 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
-
-
 use super::shell::MAX_SHELL_STREAM_BYTES;
 use super::walk;
 
@@ -112,7 +110,14 @@ fn grep_fallback(workdir: &Path, args: GrepArgs, roots: &[std::path::PathBuf]) -
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        scan_file(&rel, &path, &needle, args.case_insensitive, &mut hits, collect_cap);
+        scan_file(
+            &rel,
+            &path,
+            &needle,
+            args.case_insensitive,
+            &mut hits,
+            collect_cap,
+        );
     }
 
     if hits.is_empty() {
@@ -176,11 +181,7 @@ fn page_window(hits: &[String], offset: usize, max: usize) -> Page<'_> {
         if *e < MAX_PER_FILE {
             *e += 1;
             shown.push(line.as_str());
-            if *e == MAX_PER_FILE
-                && counts
-                    .get(f)
-                    .is_some_and(|total| *total > MAX_PER_FILE)
-            {
+            if *e == MAX_PER_FILE && counts.get(f).is_some_and(|total| *total > MAX_PER_FILE) {
                 per_file_notes.push(format!(
                     "{f}: [+{} more matches from this file in this page]",
                     counts[f] - MAX_PER_FILE
@@ -336,21 +337,16 @@ fn display_root(root: &Path, workdir: &Path) -> String {
         .unwrap_or_else(|_| root.display().to_string())
 }
 
-fn scan_file(
-    rel: &str,
-    path: &Path,
-    needle: &str,
-    ci: bool,
-    hits: &mut Vec<String>,
-    max: usize,
-) {
+fn scan_file(rel: &str, path: &Path, needle: &str, ci: bool, hits: &mut Vec<String>, max: usize) {
     // Bound the read at the source (+1 byte detects "exceeds" without a
     // second stat) — a multi-GB binary shouldn't load fully just to learn
     // it has a NUL in it.
     let data = match fs::File::open(path).map(|f| {
         use std::io::Read;
         let mut b = Vec::new();
-        f.take(MAX_READ_BYTES as u64 + 1).read_to_end(&mut b).map(|_| b)
+        f.take(MAX_READ_BYTES as u64 + 1)
+            .read_to_end(&mut b)
+            .map(|_| b)
     }) {
         Ok(Ok(d)) => d,
         _ => return,
@@ -379,7 +375,9 @@ fn scan_file(
         }
     }
     if data.len() > MAX_READ_BYTES && hits.len() < max {
-        hits.push(format!("{rel}: [file exceeds {MAX_READ_BYTES} bytes; partial scan]"));
+        hits.push(format!(
+            "{rel}: [file exceeds {MAX_READ_BYTES} bytes; partial scan]"
+        ));
     }
 }
 
@@ -451,7 +449,11 @@ mod tests {
         fs::write(dir.join("big.txt"), format!("{}€€€", "x".repeat(fill))).unwrap();
 
         let out = grep(&dir, args("x"), &[]).unwrap();
-        assert!(out.contains("[output truncated]"), "tail: {}", &out[out.len().saturating_sub(80)..]);
+        assert!(
+            out.contains("[output truncated]"),
+            "tail: {}",
+            &out[out.len().saturating_sub(80)..]
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -476,11 +478,7 @@ mod tests {
         assert!(out.contains("1 shown of 1 matches"), "{out}");
 
         // max_matches truncation + the next-offset paging hint.
-        fs::write(
-            dir.join("many.txt"),
-            "NEEDLE\nNEEDLE\nNEEDLE\nNEEDLE\n",
-        )
-        .unwrap();
+        fs::write(dir.join("many.txt"), "NEEDLE\nNEEDLE\nNEEDLE\nNEEDLE\n").unwrap();
         let out = grep_fallback(
             &dir,
             GrepArgs {
@@ -490,7 +488,10 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert!(out.contains("[more matches — call again with offset=2]"), "{out}");
+        assert!(
+            out.contains("[more matches — call again with offset=2]"),
+            "{out}"
+        );
         assert!(out.contains("2 shown of 2 matches"), "{out}");
     }
 
@@ -499,10 +500,8 @@ mod tests {
         let dir = tmp("fallback-root");
         // The extra root must sit OUTSIDE the workdir — an inside path is
         // in-scope without any registration.
-        let extra = std::env::temp_dir().join(format!(
-            "freeloop-grep-extra-{}",
-            std::process::id()
-        ));
+        let extra =
+            std::env::temp_dir().join(format!("freeloop-grep-extra-{}", std::process::id()));
         let _ = fs::remove_dir_all(&extra);
         fs::create_dir_all(&extra).unwrap();
         fs::write(extra.join("e.txt"), "needle here\n").unwrap();
@@ -517,7 +516,10 @@ mod tests {
             &[], // unregistered outside root is refused
         )
         .unwrap_err();
-        assert!(format!("{err:#}").contains("path escapes workdir"), "{err:#}");
+        assert!(
+            format!("{err:#}").contains("path escapes workdir"),
+            "{err:#}"
+        );
 
         let out = grep_fallback(
             &dir,
@@ -556,7 +558,10 @@ mod tests {
     #[test]
     fn max_matches_hint_points_at_next_offset() {
         let dir = tmp("cap");
-        let body = (0..50).map(|i| format!("hit {i}")).collect::<Vec<_>>().join("\n");
+        let body = (0..50)
+            .map(|i| format!("hit {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
         fs::write(dir.join("big.txt"), body).unwrap();
         let out = grep(
             &dir,
@@ -569,7 +574,10 @@ mod tests {
         .unwrap();
         // The page stops early and names the exact cursor to resume at
         // (harness fff-search: "the footer's offset=N resumes exactly after it").
-        assert!(out.contains("[more matches — call again with offset=3]"), "out = {out}");
+        assert!(
+            out.contains("[more matches — call again with offset=3]"),
+            "out = {out}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -598,7 +606,10 @@ mod tests {
         // fff-search semantics: at most MAX_PER_FILE lines from one file per
         // page, so a dense file cannot fill the whole page and hide b.txt.
         let dir = tmp("per-file");
-        let dense = (1..=15).map(|i| format!("NEEDLE {i}")).collect::<Vec<_>>().join("\n");
+        let dense = (1..=15)
+            .map(|i| format!("NEEDLE {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
         fs::write(dir.join("dense.rs"), dense).unwrap();
         fs::write(dir.join("b.txt"), "NEEDLE here\n").unwrap();
         let out = grep_fallback(&dir, args("NEEDLE"), &[]).unwrap();
@@ -615,7 +626,10 @@ mod tests {
     #[test]
     fn offset_pages_through_a_dense_file() {
         let dir = tmp("offset");
-        let body = (1..=25).map(|i| format!("NEEDLE {i}")).collect::<Vec<_>>().join("\n");
+        let body = (1..=25)
+            .map(|i| format!("NEEDLE {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
         fs::write(dir.join("d.txt"), body).unwrap();
         let page1 = grep_fallback(
             &dir,
@@ -631,8 +645,14 @@ mod tests {
         // next cursor is named even though the total is unknown.
         assert!(page1.contains("d.txt:11:1:NEEDLE 11"), "{page1}");
         assert!(!page1.contains("d.txt:21:1:"), "{page1}");
-        assert!(page1.contains("[more matches — call again with offset=20]"), "{page1}");
-        assert!(page1.contains("10 shown of 20 matches, offset 10"), "{page1}");
+        assert!(
+            page1.contains("[more matches — call again with offset=20]"),
+            "{page1}"
+        );
+        assert!(
+            page1.contains("10 shown of 20 matches, offset 10"),
+            "{page1}"
+        );
         let page2 = grep_fallback(
             &dir,
             GrepArgs {
@@ -646,7 +666,10 @@ mod tests {
         // Last page: file exhausted, no further hint.
         assert!(page2.contains("d.txt:21:1:NEEDLE 21"), "{page2}");
         assert!(!page2.contains("[more matches"), "{page2}");
-        assert!(page2.contains("5 shown of 25 matches, offset 20"), "{page2}");
+        assert!(
+            page2.contains("5 shown of 25 matches, offset 20"),
+            "{page2}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -663,7 +686,10 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert!(out.contains("no matches at offset 100 (3 matches collected)"), "{out}");
+        assert!(
+            out.contains("no matches at offset 100 (3 matches collected)"),
+            "{out}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -673,7 +699,10 @@ mod tests {
         fs::write(dir.join("a.txt"), "nothing here\n").unwrap();
         let out = grep(&dir, args("zzz-absent"), &[]).unwrap();
         assert!(out.contains("no matches for `zzz-absent`"), "out = {out}");
-        assert!(out.contains("files scanned") || out.contains("ripgrep"), "out = {out}");
+        assert!(
+            out.contains("files scanned") || out.contains("ripgrep"),
+            "out = {out}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

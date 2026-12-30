@@ -11,9 +11,7 @@ use crate::tools::shell::{escape_controls, strip_ansi};
 use crate::tools::truncate_bytes;
 
 /// Small alphabet: ASCII, controls, ESC, and multi-byte UTF-8.
-const BMC_ALPHA: &[char] = &[
-    'a', ' ', '\n', '\r', '\t', '\u{1b}', ':', '0', '中', 'é',
-];
+const BMC_ALPHA: &[char] = &['a', ' ', '\n', '\r', '\t', '\u{1b}', ':', '0', '中', 'é'];
 
 fn sym_string(len: usize) -> String {
     (0..len).map(|_| proof::any_of(BMC_ALPHA)).collect()
@@ -64,10 +62,7 @@ fn proof_strip_ansi_removes_escape() {
         let len = proof::any_of(&[0usize, 1, 2, 3]);
         let s = sym_string(len);
         let out = strip_ansi(&s);
-        proof::assert(
-            !out.contains('\u{1b}'),
-            "strip_ansi removes ESC (U+001B)",
-        );
+        proof::assert(!out.contains('\u{1b}'), "strip_ansi removes ESC (U+001B)");
     });
     assert_eq!(r.verdict, ProofVerdict::Verified);
 }
@@ -177,7 +172,13 @@ fn proof_mcp_format_tool_list_bounded() {
 // matters is covering exact/globstar/catch-all shapes × matching and
 // non-matching positions × both actions.
 const POLICY_PATTERNS: &[&str] = &[".env", "src/**", "**", "*.rs"];
-const POLICY_PATHS: &[&str] = &[".env", "src/a.rs", "src/deep/b.rs", "README.md", "src2/x.rs"];
+const POLICY_PATHS: &[&str] = &[
+    ".env",
+    "src/a.rs",
+    "src/deep/b.rs",
+    "README.md",
+    "src2/x.rs",
+];
 
 fn sym_policy_rule() -> crate::policy::PolicyRule {
     let action = if proof::any_of(&[true, false]) {

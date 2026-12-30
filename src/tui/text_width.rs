@@ -266,7 +266,10 @@ mod tests {
     #[test]
     fn truncation_respects_cells_and_never_splits_graphemes() {
         assert_eq!(truncate_end("🚀🚀🚀", 5), "🚀🚀…");
-        assert_eq!(display_width(&truncate_middle("/very/long/🚀/project", 12)), 12);
+        assert_eq!(
+            display_width(&truncate_middle("/very/long/🚀/project", 12)),
+            12
+        );
         assert_eq!(truncate_middle("abc", 2), "a…");
     }
 }

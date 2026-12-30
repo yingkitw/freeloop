@@ -43,10 +43,14 @@ pub(crate) fn wrap_spawn(
         return Ok((prog.to_string(), args.to_vec()));
     }
     if cfg!(target_os = "macos") {
-        let argv: Vec<String> = ["-p".to_string(), seatbelt_profile(workdir, cfg), prog.to_string()]
-            .into_iter()
-            .chain(args.iter().cloned())
-            .collect();
+        let argv: Vec<String> = [
+            "-p".to_string(),
+            seatbelt_profile(workdir, cfg),
+            prog.to_string(),
+        ]
+        .into_iter()
+        .chain(args.iter().cloned())
+        .collect();
         Ok(("sandbox-exec".into(), argv))
     } else if on_path("bwrap") {
         Ok(("bwrap".into(), bwrap_argv(workdir, cfg, prog, args)))
@@ -92,7 +96,11 @@ fn bwrap_argv(workdir: &Path, cfg: &SandboxCfg, prog: &str, args: &[String]) -> 
 /// extras (`~` expanded). Seatbelt needs realpaths — a workdir reached through
 /// a symlink would otherwise still deny writes.
 fn writable_roots(workdir: &Path, cfg: &SandboxCfg) -> Vec<PathBuf> {
-    let mut roots = vec![workdir.canonicalize().unwrap_or_else(|_| workdir.to_path_buf())];
+    let mut roots = vec![
+        workdir
+            .canonicalize()
+            .unwrap_or_else(|_| workdir.to_path_buf()),
+    ];
     if cfg!(target_os = "macos") {
         roots.extend(
             ["/tmp", "/private/tmp", "/private/var/folders"]
@@ -119,7 +127,14 @@ pub(crate) fn expand_tilde(s: &str) -> PathBuf {
 fn seatbelt_profile(workdir: &Path, cfg: &SandboxCfg) -> String {
     let writes: String = writable_roots(workdir, cfg)
         .iter()
-        .map(|p| format!("(subpath \"{}\")", p.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"")))
+        .map(|p| {
+            format!(
+                "(subpath \"{}\")",
+                p.to_string_lossy()
+                    .replace('\\', "\\\\")
+                    .replace('"', "\\\"")
+            )
+        })
         .collect::<Vec<_>>()
         .join("");
     let net = if cfg.network { "(allow network*)" } else { "" };
@@ -166,7 +181,10 @@ mod tests {
         assert!(p.contains(".cargo"), "{p}");
         let off_net = seatbelt_profile(
             Path::new("/w"),
-            &SandboxCfg { network: false, ..cfg },
+            &SandboxCfg {
+                network: false,
+                ..cfg
+            },
         );
         assert!(!off_net.contains("network"), "{off_net}");
     }
@@ -176,7 +194,10 @@ mod tests {
         // Only testable where seatbelt is absent — macOS always has it.
         #[cfg(not(target_os = "macos"))]
         {
-            let cfg = SandboxCfg { on: true, ..Default::default() };
+            let cfg = SandboxCfg {
+                on: true,
+                ..Default::default()
+            };
             let r = wrap_spawn(&cfg, Path::new("/w"), "sh", &[]);
             if !on_path("bwrap") {
                 assert!(r.is_err());
@@ -207,7 +228,10 @@ mod tests {
         assert!(joined.contains("--proc /proc"), "{joined}");
         assert!(joined.contains("--unshare-net"), "{joined}");
         assert!(joined.contains("--die-with-parent"), "{joined}");
-        let cargo = crate::paths::home_dir().join(".cargo").to_string_lossy().to_string();
+        let cargo = crate::paths::home_dir()
+            .join(".cargo")
+            .to_string_lossy()
+            .to_string();
         assert!(
             joined.contains(&format!("--bind {cargo} {cargo}")),
             "extra writable root: {joined}"
@@ -224,17 +248,29 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("freeloop-sbx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let cfg = SandboxCfg { on: true, ..Default::default() };
+        let cfg = SandboxCfg {
+            on: true,
+            ..Default::default()
+        };
         let inside = format!("touch {}/in", dir.display());
         let (prog, args) = wrap_spawn(&cfg, &dir, "sh", &["-c".into(), inside]).unwrap();
         assert_eq!(prog, "bwrap");
-        let ok = std::process::Command::new(prog).args(&args).status().unwrap();
+        let ok = std::process::Command::new(prog)
+            .args(&args)
+            .status()
+            .unwrap();
         assert!(ok.success());
         assert!(dir.join("in").exists());
-        let escape = dir.parent().unwrap().join(format!("sbx-escape-{}", std::process::id()));
+        let escape = dir
+            .parent()
+            .unwrap()
+            .join(format!("sbx-escape-{}", std::process::id()));
         let outside = format!("touch {}", escape.display());
         let (prog, args) = wrap_spawn(&cfg, &dir, "sh", &["-c".into(), outside]).unwrap();
-        let st = std::process::Command::new(prog).args(&args).status().unwrap();
+        let st = std::process::Command::new(prog)
+            .args(&args)
+            .status()
+            .unwrap();
         assert!(!st.success(), "write outside workdir must be denied");
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(escape);
@@ -247,17 +283,36 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("freeloop-sbx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let cfg = SandboxCfg { on: true, ..Default::default() };
+        let cfg = SandboxCfg {
+            on: true,
+            ..Default::default()
+        };
         let inside = format!("touch {}/in", dir.display());
         let (prog, args) = wrap_spawn(&cfg, &dir, "sh", &["-c".into(), inside]).unwrap();
-        let ok = std::process::Command::new(prog).args(&args).status().unwrap();
+        let ok = std::process::Command::new(prog)
+            .args(&args)
+            .status()
+            .unwrap();
         assert!(ok.success());
         assert!(dir.join("in").exists());
-        let outside = format!("touch {}/out", dir.parent().unwrap().join(format!("sbx-escape-{}", std::process::id())).display());
+        let outside = format!(
+            "touch {}/out",
+            dir.parent()
+                .unwrap()
+                .join(format!("sbx-escape-{}", std::process::id()))
+                .display()
+        );
         let (prog, args) = wrap_spawn(&cfg, &dir, "sh", &["-c".into(), outside.clone()]).unwrap();
-        let st = std::process::Command::new(prog).args(&args).status().unwrap();
+        let st = std::process::Command::new(prog)
+            .args(&args)
+            .status()
+            .unwrap();
         assert!(!st.success(), "write outside workdir must be denied");
         let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::remove_dir_all(dir.parent().unwrap().join(format!("sbx-escape-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(
+            dir.parent()
+                .unwrap()
+                .join(format!("sbx-escape-{}", std::process::id())),
+        );
     }
 }

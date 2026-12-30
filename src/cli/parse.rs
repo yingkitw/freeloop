@@ -15,7 +15,10 @@ impl Cli {
         args: &[OsString],
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, CliExit> {
-        let texts: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        let texts: Vec<String> = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
         let mut f = Flags::default();
         // First pass: consume the global flags wherever they appear and hand
         // the subcommand its own tokens (`rest`) for the second pass.
@@ -127,13 +130,24 @@ impl Cli {
                 }
                 "weak-model" => {
                     let v = text_value(args, &mut i, inline, "--weak-model <WEAK_MODEL>")?;
-                    once(&mut f.weak_model, v, bin, TOP_USAGE, "--weak-model <WEAK_MODEL>")?;
+                    once(
+                        &mut f.weak_model,
+                        v,
+                        bin,
+                        TOP_USAGE,
+                        "--weak-model <WEAK_MODEL>",
+                    )?;
                 }
-                "read-only" => flag_once(&mut f.read_only, inline, bin, TOP_USAGE, "", "--read-only")?,
+                "read-only" => {
+                    flag_once(&mut f.read_only, inline, bin, TOP_USAGE, "", "--read-only")?
+                }
                 "trust" => flag_once(&mut f.trust, inline, bin, TOP_USAGE, "", "--trust")?,
-                "add-dir" => f
-                    .add_dir
-                    .push(PathBuf::from(take_value(args, &mut i, inline, "--add-dir <PATH>")?)),
+                "add-dir" => f.add_dir.push(PathBuf::from(take_value(
+                    args,
+                    &mut i,
+                    inline,
+                    "--add-dir <PATH>",
+                )?)),
                 "base-url" => {
                     let v = text_value(args, &mut i, inline, "--base-url <BASE_URL>")?;
                     once(&mut f.base_url, v, bin, TOP_USAGE, "--base-url <BASE_URL>")?;
@@ -150,14 +164,27 @@ impl Cli {
                 }
                 "glm-api-key" => {
                     let v = text_value(args, &mut i, inline, "--glm-api-key <GLM_API_KEY>")?;
-                    once(&mut f.glm_api_key, v, bin, TOP_USAGE, "--glm-api-key <GLM_API_KEY>")?;
+                    once(
+                        &mut f.glm_api_key,
+                        v,
+                        bin,
+                        TOP_USAGE,
+                        "--glm-api-key <GLM_API_KEY>",
+                    )?;
                 }
                 "kimi-api-key" => {
                     let v = text_value(args, &mut i, inline, "--kimi-api-key <KIMI_API_KEY>")?;
-                    once(&mut f.kimi_api_key, v, bin, TOP_USAGE, "--kimi-api-key <KIMI_API_KEY>")?;
+                    once(
+                        &mut f.kimi_api_key,
+                        v,
+                        bin,
+                        TOP_USAGE,
+                        "--kimi-api-key <KIMI_API_KEY>",
+                    )?;
                 }
                 "minimax-api-key" => {
-                    let v = text_value(args, &mut i, inline, "--minimax-api-key <MINIMAX_API_KEY>")?;
+                    let v =
+                        text_value(args, &mut i, inline, "--minimax-api-key <MINIMAX_API_KEY>")?;
                     once(
                         &mut f.minimax_api_key,
                         v,
@@ -177,7 +204,14 @@ impl Cli {
                     )?;
                 }
                 "auto-migrate" if path.is_none() => {
-                    flag_once(&mut f.auto_migrate, inline, bin, TOP_USAGE, "", "--auto-migrate")?;
+                    flag_once(
+                        &mut f.auto_migrate,
+                        inline,
+                        bin,
+                        TOP_USAGE,
+                        "",
+                        "--auto-migrate",
+                    )?;
                 }
                 _ if path.is_none() => return Err(unexpected(bin, TOP_USAGE, text)),
                 _ => rest.push(args[i - 1].clone()),
@@ -253,7 +287,9 @@ fn split_flag(text: &str) -> (&str, Option<&str>) {
             None => (long, None),
         };
     }
-    let short = text.strip_prefix('-').and_then(|_| text.get(1..2).filter(|s| s.is_ascii()));
+    let short = text
+        .strip_prefix('-')
+        .and_then(|_| text.get(1..2).filter(|s| s.is_ascii()));
     match (short, text.get(2..)) {
         (Some(short), rest) => {
             let rest = rest.unwrap_or("");
@@ -417,7 +453,10 @@ fn unexpected_value(value: &str, flag: &str, usage: String) -> CliExit {
 /// clap's usage line for an inline value on the help flag: the context's
 /// required arguments around `--help`.
 fn help_flag_usage(bin: &str, path: Option<&str>, rest: &[OsString]) -> String {
-    let opencode_first = || rest.first().is_some_and(|r| r.to_string_lossy() == "opencode");
+    let opencode_first = || {
+        rest.first()
+            .is_some_and(|r| r.to_string_lossy() == "opencode")
+    };
     let parts: &[&str] = match path {
         None => &["--help"],
         Some("tui") => &["tui", "--help"],
@@ -462,7 +501,9 @@ fn required(bin: &str, usage: &str, arg: &str) -> CliExit {
 fn help_in(bin: &str, path: Option<&str>, rest: &[OsString]) -> String {
     let mut asked: Vec<&str> = path.into_iter().collect();
     if asked.as_slice() == ["import"]
-        && rest.first().is_some_and(|r| r.to_string_lossy() == "opencode")
+        && rest
+            .first()
+            .is_some_and(|r| r.to_string_lossy() == "opencode")
     {
         asked.push("opencode");
     }
@@ -580,12 +621,23 @@ fn parse_exec(bin: &str, toks: &[OsString], validate: bool) -> Result<Command, C
                 flag_once(&mut jsonl, inline, bin, USAGE, SMART, "--jsonl")?;
                 first_clash = first_clash.or(Some("--jsonl"));
             }
-            "approve-shell" => {
-                flag_once(&mut approve_shell, inline, bin, USAGE, SMART, "--approve-shell")?
-            }
+            "approve-shell" => flag_once(
+                &mut approve_shell,
+                inline,
+                bin,
+                USAGE,
+                SMART,
+                "--approve-shell",
+            )?,
             "output-schema" => {
                 let v = text_value(toks, i, inline, "--output-schema <SCHEMA>")?;
-                once(&mut output_schema, v, bin, USAGE, "--output-schema <SCHEMA>")?;
+                once(
+                    &mut output_schema,
+                    v,
+                    bin,
+                    USAGE,
+                    "--output-schema <SCHEMA>",
+                )?;
             }
             // An unknown long flag after one of exec's own options was
             // accepted shortens the usage to the required args, as in clap;
@@ -593,7 +645,11 @@ fn parse_exec(bin: &str, toks: &[OsString], validate: bool) -> Result<Command, C
             _ => {
                 let provided =
                     prompt.is_some() || json || jsonl || approve_shell || output_schema.is_some();
-                let usage = if provided && raw.starts_with("--") { SMART } else { USAGE };
+                let usage = if provided && raw.starts_with("--") {
+                    SMART
+                } else {
+                    USAGE
+                };
                 return Err(unexpected(bin, usage, raw));
             }
         }
@@ -626,7 +682,11 @@ fn parse_exec(bin: &str, toks: &[OsString], validate: bool) -> Result<Command, C
 
 /// How a flag is named in errors (`--from` carries its value placeholder).
 fn shown_flag(flag: &str) -> &str {
-    if flag == "--from" { "--from <FROM>" } else { flag }
+    if flag == "--from" {
+        "--from <FROM>"
+    } else {
+        flag
+    }
 }
 
 fn parse_migrate(bin: &str, toks: &[OsString], validate: bool) -> Result<Command, CliExit> {
@@ -731,7 +791,10 @@ fn parse_import(bin: &str, toks: &[OsString], validate: bool) -> Result<Command,
     match first.to_string_lossy().as_ref() {
         "opencode" => {}
         "help" => {
-            if toks.get(1).is_some_and(|t| t.to_string_lossy() == "opencode") {
+            if toks
+                .get(1)
+                .is_some_and(|t| t.to_string_lossy() == "opencode")
+            {
                 asked.push("opencode");
             }
             return Err(CliExit::Stdout(help(bin, &asked).unwrap_or_default()));

@@ -5,17 +5,16 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use agent_client_protocol::v1::schema::{
-    AgentCapabilities, AuthenticateRequest, AuthenticateResponse, CancelNotification,
-    ContentBlock, ContentChunk, CurrentModeUpdate, InitializeRequest, InitializeResponse,
-    LoadSessionRequest, LoadSessionResponse, NewSessionRequest, NewSessionResponse,
-    PromptRequest, PromptResponse, SessionId, SessionMode, SessionModeState,
-    SessionNotification, SessionUpdate, SetSessionModeRequest, SetSessionModeResponse,
-    StopReason, TextContent,
-};
-use agent_client_protocol::v1::schema::Implementation;
-use agent_client_protocol::{Agent, Client, Error, Result, Stdio};
 use agent_client_protocol::v1::ConnectionTo;
+use agent_client_protocol::v1::schema::Implementation;
+use agent_client_protocol::v1::schema::{
+    AgentCapabilities, AuthenticateRequest, AuthenticateResponse, CancelNotification, ContentBlock,
+    ContentChunk, CurrentModeUpdate, InitializeRequest, InitializeResponse, LoadSessionRequest,
+    LoadSessionResponse, NewSessionRequest, NewSessionResponse, PromptRequest, PromptResponse,
+    SessionId, SessionMode, SessionModeState, SessionNotification, SessionUpdate,
+    SetSessionModeRequest, SetSessionModeResponse, StopReason, TextContent,
+};
+use agent_client_protocol::{Agent, Client, Error, Result, Stdio};
 use tokio::sync::Mutex;
 
 use crate::acp::builtins;
@@ -46,9 +45,7 @@ fn mode_state(read_only: bool) -> SessionModeState {
 /// tool/system/error rows have no chunk equivalent and are skipped (the
 /// client keeps its own transcript items anyway).
 fn replay_update(m: &UiMessage) -> Option<SessionUpdate> {
-    let chunk = || {
-        ContentChunk::new(ContentBlock::Text(TextContent::new(m.content.clone())))
-    };
+    let chunk = || ContentChunk::new(ContentBlock::Text(TextContent::new(m.content.clone())));
     match m.role {
         UiRole::User => Some(SessionUpdate::UserMessageChunk(chunk())),
         UiRole::Assistant => Some(SessionUpdate::AgentMessageChunk(chunk())),
@@ -166,9 +163,10 @@ impl AcpV1State {
     async fn cancel_turn(&self, id: &SessionId) {
         let sessions = self.sessions.lock().await;
         if let Some(entry) = sessions.get(id)
-            && let Some(tx) = entry.cancel_tx.lock().await.as_ref() {
-                let _ = tx.send(true);
-            }
+            && let Some(tx) = entry.cancel_tx.lock().await.as_ref()
+        {
+            let _ = tx.send(true);
+        }
     }
 }
 
@@ -626,9 +624,7 @@ mod tests {
     #[tokio::test]
     async fn cancel_missing_session_is_noop() {
         let state = AcpV1State::new(cfg());
-        state
-            .cancel_turn(&SessionId::new("freeloop-999"))
-            .await;
+        state.cancel_turn(&SessionId::new("freeloop-999")).await;
         assert!(state.sessions.lock().await.is_empty());
     }
 

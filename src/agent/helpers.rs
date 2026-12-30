@@ -74,9 +74,11 @@ pub(crate) fn append_thinking_delta(
 pub(crate) fn remove_trailing_empty_assistant(ui_history: &Arc<Mutex<Vec<UiMessage>>>) {
     let mut ui = ui_history.lock().unwrap();
     if let Some(last) = ui.last()
-        && last.role == UiRole::Assistant && last.content.is_empty() {
-            ui.pop();
-        }
+        && last.role == UiRole::Assistant
+        && last.content.is_empty()
+    {
+        ui.pop();
+    }
 }
 
 fn truncate(s: &str, max: usize) -> String {
@@ -93,7 +95,7 @@ mod tests {
 
     use crate::chat::UiRole;
 
-    use super::{append_assistant_delta, ObserveEvent};
+    use super::{ObserveEvent, append_assistant_delta};
 
     #[test]
     fn append_assistant_delta_emits_observe_and_merges_rows() {
@@ -159,8 +161,8 @@ mod tests {
 
     #[test]
     fn trim_ui_history_drops_oldest_beyond_cap() {
-        use crate::chat::UiMessage;
         use super::{MAX_UI_MESSAGES, trim_ui_history};
+        use crate::chat::UiMessage;
         let ui = Arc::new(Mutex::new(
             (0..MAX_UI_MESSAGES + 7)
                 .map(|i| UiMessage::with_role(UiRole::User, format!("m{i}")))
@@ -170,6 +172,9 @@ mod tests {
         let g = ui.lock().unwrap();
         assert_eq!(g.len(), MAX_UI_MESSAGES);
         assert_eq!(g.first().unwrap().content, "m7"); // oldest dropped
-        assert_eq!(g.last().unwrap().content, format!("m{}", MAX_UI_MESSAGES + 6));
+        assert_eq!(
+            g.last().unwrap().content,
+            format!("m{}", MAX_UI_MESSAGES + 6)
+        );
     }
 }

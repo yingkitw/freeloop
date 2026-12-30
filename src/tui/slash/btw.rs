@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use crate::agent::Agent;
-use crate::tui::app::AgentEvent;
 use crate::tui::App;
+use crate::tui::app::AgentEvent;
 
 /// Kick the side question off on the background runtime (the `/model`-fetch
 /// pattern): construct the read-only child synchronously — the slash handler
@@ -16,9 +16,9 @@ use crate::tui::App;
 pub(super) fn start_btw(agent: &mut Agent, app: &App, question: &str) -> Option<String> {
     let rt = app.rt.clone()?;
     let tx = app.ev_tx.clone()?;
-    let child = Arc::new(tokio::sync::Mutex::new(crate::agent::btw::side_question_child(
-        agent,
-    )));
+    let child = Arc::new(tokio::sync::Mutex::new(
+        crate::agent::btw::side_question_child(agent),
+    ));
     let question = question.to_string();
     // No tripper: the child is bounded by its step cap and the provider
     // timeouts. The sender stays alive inside the task so a dropped sender

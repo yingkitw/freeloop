@@ -53,8 +53,7 @@ impl Agent {
             &self.skill_catalog,
             self.shell_policy.read_roots(),
         );
-        self.active_user_expansion =
-            super::context::user_expansion_suffix(&api_full, &user_text);
+        self.active_user_expansion = super::context::user_expansion_suffix(&api_full, &user_text);
         // `$id` tokens that resolved to catalog skills — the attach is silent
         // on the wire, so record it for the status bar + transcript note.
         self.turn_skills = crate::skills::collect_skill_invocations(&user_text)
@@ -234,7 +233,16 @@ impl Agent {
                 agent.lock().await.drain_steering(steer);
             }
 
-            let (client, fallback, request, ui_history, workdir, shell_policy, summary_job, auto_approve) = {
+            let (
+                client,
+                fallback,
+                request,
+                ui_history,
+                workdir,
+                shell_policy,
+                summary_job,
+                auto_approve,
+            ) = {
                 let mut g = agent.lock().await;
                 let request = g.build_chat_request();
                 // Stage-2 rolling summary may have been queued by the
@@ -289,9 +297,7 @@ impl Agent {
                         && crate::provider::is_context_overflow(&e) =>
                 {
                     let mut g = agent.lock().await;
-                    g.push_system(
-                        "context overflow — compacting history and retrying once",
-                    );
+                    g.push_system("context overflow — compacting history and retrying once");
                     g.recover_overflow();
                     let retry = g.build_chat_request();
                     drop(g);
@@ -311,9 +317,13 @@ impl Agent {
             // Approval prompt must run with the mutex FREE: the TUI needs
             // `blocking_lock` to draw the banner and read the y/n reply.
             let calls = message.tool_calls.clone().unwrap_or_default();
-            let shell_verdict =
-                super::approval::resolve_shell_approvals(&calls, &shell_policy, ui_tx, auto_approve)
-                    .await?;
+            let shell_verdict = super::approval::resolve_shell_approvals(
+                &calls,
+                &shell_policy,
+                ui_tx,
+                auto_approve,
+            )
+            .await?;
             // Write/edit gating resolves in strict order — `[[policy]]`
             // rules FIRST (deny beats everything: no prompt, no memory, no
             // always-verdict can rescue a denied write), then the session
@@ -322,13 +332,20 @@ impl Agent {
             // consumer: the TUI (ui_tx) or the ACP permission bridge.
             let (write_policy, writes_always) = {
                 let g = agent.lock().await;
-                (g.write_policy.clone(), g.writes_always_approved || g.auto_approve)
+                (
+                    g.write_policy.clone(),
+                    g.writes_always_approved || g.auto_approve,
+                )
             };
             let write_gates: Vec<crate::policy::WriteCallGate> = calls
                 .iter()
                 .map(|c| {
                     if super::approval::WRITE_TOOLS.contains(&c.function.name.as_str()) {
-                        crate::policy::gate_write_call(&write_policy, &c.function.name, &c.function.arguments)
+                        crate::policy::gate_write_call(
+                            &write_policy,
+                            &c.function.name,
+                            &c.function.arguments,
+                        )
                     } else {
                         crate::policy::WriteCallGate::Interactive
                     }
@@ -343,8 +360,13 @@ impl Agent {
             let write_verdict = if writes_always {
                 None
             } else {
-                let verdict =
-                    super::approval::resolve_write_approvals(&workdir, &interactive, ui_tx.or(ask_tx), auto_approve).await?;
+                let verdict = super::approval::resolve_write_approvals(
+                    &workdir,
+                    &interactive,
+                    ui_tx.or(ask_tx),
+                    auto_approve,
+                )
+                .await?;
                 if verdict == Some(crate::tui::WriteVerdict::Always) {
                     agent.lock().await.writes_always_approved = true;
                 }
@@ -408,7 +430,6 @@ impl Agent {
 
         Ok(StepOutcome::StepCap)
     }
-
 
     fn build_chat_request(&mut self) -> ChatRequest {
         // Effective model first — it names the context-window denominator
@@ -495,9 +516,7 @@ impl Agent {
         cancel: &watch::Receiver<bool>,
     ) -> Result<(String, Option<TokenUsage>)> {
         let request = super::summary_chat_request(client.model(), job);
-        let (message, _, usage) = client
-            .send(request, &mut |_| {}, cancel.clone())
-            .await?;
+        let (message, _, usage) = client.send(request, &mut |_| {}, cancel.clone()).await?;
         let text = message
             .text_content()
             .unwrap_or_default()
@@ -531,9 +550,7 @@ impl Agent {
         const WRITE_STEP_TOOLS: &[&str] =
             &["write_file", "patch_file", "multi_edit", "run_command"];
         if self.weak_active
-            && calls
-                .iter()
-                .any(|c| {
+            && calls.iter().any(|c| {
                 WRITE_STEP_TOOLS.contains(&c.function.name.as_str())
                     || command_for_approval(&c.function.name, &c.function.arguments).is_some()
             })
@@ -557,8 +574,7 @@ impl Agent {
             name: None,
             reasoning_content: None,
         });
-        self.api_history
-            .push(ApiMessage::user(EMPTY_REPLY_NUDGE));
+        self.api_history.push(ApiMessage::user(EMPTY_REPLY_NUDGE));
         self.push_system("model returned an empty reply — one recovery request sent");
     }
 
@@ -587,10 +603,10 @@ impl Agent {
                 last.content = text.clone();
             }
         } else {
-            self.ui_history.lock().unwrap().push(UiMessage::with_role(
-                UiRole::Assistant,
-                text.clone(),
-            ));
+            self.ui_history
+                .lock()
+                .unwrap()
+                .push(UiMessage::with_role(UiRole::Assistant, text.clone()));
         }
         self.finish_user_turn_api();
         text
@@ -666,7 +682,8 @@ impl Agent {
             ));
             api_body = format!("{}{api_body}", crate::tools::injection::flag_prefix(pat));
         }
-        self.api_history.push(ApiMessage::tool_result(call_id, name, api_body));
+        self.api_history
+            .push(ApiMessage::tool_result(call_id, name, api_body));
     }
 
     /// On-demand nested rules for a file tool's arguments: every rule file
@@ -721,7 +738,11 @@ fn shell_ctx(name: &str, args: &str, policy: &ShellPolicy) -> Option<(String, bo
 
 fn audit_denied(workdir: &Path, ctx: &Option<(String, bool)>, headless: bool, msg: &str) {
     if let Some((cmd, _)) = ctx {
-        let decision = if headless { "denied_headless" } else { "denied" };
+        let decision = if headless {
+            "denied_headless"
+        } else {
+            "denied"
+        };
         crate::audit::log_shell(workdir, cmd, decision, &crate::audit::result_head(msg));
     }
 }
@@ -765,7 +786,8 @@ async fn execute_one_tool_shared(
     let read_only_denied = READ_ONLY_DENY.contains(&name)
         && !(name == "background_task" && crate::tools::background_read_only_operation(args));
     if agent.lock().await.read_only() && read_only_denied {
-        let msg = "error: plan mode is on — file edits and shell commands are disabled (/plan to exit)";
+        let msg =
+            "error: plan mode is on — file edits and shell commands are disabled (/plan to exit)";
         audit_denied(workdir, &ctx, ui_tx.is_none(), msg);
         on(ObserveEvent::ToolEnd { body: msg });
         agent
@@ -783,22 +805,20 @@ async fn execute_one_tool_shared(
             .record_tool_denial(name, args, call_id, &msg);
         return Ok(());
     }
-    let bypass =
-        match resolve_shell_gate(name, args, shell_policy, shell_verdict, ui_tx.is_none())? {
-            ShellGate::Denied(msg) => {
-                audit_denied(workdir, &ctx, ui_tx.is_none(), &msg);
-                on(ObserveEvent::ToolEnd { body: &msg });
-                agent
-                    .lock()
-                    .await
-                    .record_tool_denial(name, args, call_id, &msg);
-                return Ok(());
-            }
-            ShellGate::NotShell => false,
-            ShellGate::Run {
-                bypass_allowlist,
-            } => bypass_allowlist,
-        };
+    let bypass = match resolve_shell_gate(name, args, shell_policy, shell_verdict, ui_tx.is_none())?
+    {
+        ShellGate::Denied(msg) => {
+            audit_denied(workdir, &ctx, ui_tx.is_none(), &msg);
+            on(ObserveEvent::ToolEnd { body: &msg });
+            agent
+                .lock()
+                .await
+                .record_tool_denial(name, args, call_id, &msg);
+            return Ok(());
+        }
+        ShellGate::NotShell => false,
+        ShellGate::Run { bypass_allowlist } => bypass_allowlist,
+    };
     let outcome = match name {
         "web_fetch" => crate::tools::web::run(workdir, args, Some(&cancel)).await,
         "web_search" => crate::tools::web::run_search(args, Some(&cancel)).await,
@@ -830,7 +850,13 @@ async fn execute_one_tool_shared(
     });
     let (fmt_cmd, heal_cmd) = {
         let mut g = agent.lock().await;
-        g.record_tool_outcome(name, args, call_id, &outcome.body, outcome.file_diff.clone());
+        g.record_tool_outcome(
+            name,
+            args,
+            call_id,
+            &outcome.body,
+            outcome.file_diff.clone(),
+        );
         (
             g.format_plan(name, &outcome.body, outcome.file_diff.as_ref()),
             g.heal_plan(name, &outcome.body),
@@ -959,7 +985,10 @@ impl Agent {
         if !body.starts_with("exit=0") {
             crate::error_log::log_error(
                 "hook",
-                &format!("{label} failed for `{command}`: {}", crate::audit::result_head(body)),
+                &format!(
+                    "{label} failed for `{command}`: {}",
+                    crate::audit::result_head(body)
+                ),
             );
         }
         self.ui_history.lock().unwrap().push(UiMessage::tool_result(
@@ -1087,7 +1116,9 @@ mod heal_tests {
         agent.set_format_command(Some("cargo fmt -- {path}".into()));
         let d = diff("src/main.rs");
         assert_eq!(
-            agent.format_plan("write_file", "wrote", Some(&d)).as_deref(),
+            agent
+                .format_plan("write_file", "wrote", Some(&d))
+                .as_deref(),
             Some("cargo fmt -- src/main.rs")
         );
         agent.set_format_command(Some("rustfmt".into()));
@@ -1098,7 +1129,11 @@ mod heal_tests {
         );
         // Read tools, failed edits, and missing diffs never trigger the hook.
         assert!(agent.format_plan("read_file", "x", Some(&d)).is_none());
-        assert!(agent.format_plan("write_file", "error: no", Some(&d)).is_none());
+        assert!(
+            agent
+                .format_plan("write_file", "error: no", Some(&d))
+                .is_none()
+        );
         assert!(agent.format_plan("write_file", "wrote", None).is_none());
     }
 }
@@ -1166,10 +1201,16 @@ mod model_tests {
             0,
         )));
         let (_tx, rx) = watch::channel(false);
-        let reply =
-            Agent::run_user_turn_shared(agent.clone(), "do the task".into(), |_| {}, rx, None, None)
-                .await
-                .unwrap();
+        let reply = Agent::run_user_turn_shared(
+            agent.clone(),
+            "do the task".into(),
+            |_| {},
+            rx,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(reply, "real answer");
 
         // The re-ask carried the recorded empty assistant message plus the
@@ -1186,9 +1227,9 @@ mod model_tests {
         // api: system, user(task), assistant(""), user(nudge), assistant(answer)
         assert_eq!(g.api_history.len(), 5);
         assert!(
-            g.ui_messages()
-                .iter()
-                .any(|m| m.content.contains("empty reply — one recovery request sent")),
+            g.ui_messages().iter().any(|m| m
+                .content
+                .contains("empty reply — one recovery request sent")),
             "recovery is visible as a [sys] note"
         );
     }
@@ -1209,10 +1250,16 @@ mod model_tests {
             0,
         )));
         let (_tx, rx) = watch::channel(false);
-        let reply =
-            Agent::run_user_turn_shared(agent.clone(), "do the task".into(), |_| {}, rx, None, None)
-                .await
-                .unwrap();
+        let reply = Agent::run_user_turn_shared(
+            agent.clone(),
+            "do the task".into(),
+            |_| {},
+            rx,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         // Bounded: exactly one recovery, then the historical contract holds.
         assert_eq!(reply, "(empty response)");
         {
@@ -1311,11 +1358,23 @@ mod model_tests {
         a.weak_active = true;
         let req = a.build_chat_request();
         assert_eq!(req.model, "weak");
-        assert!(req.messages[0].text_content().unwrap().ends_with("\n\nmodel: weak"), "weak label stamped");
+        assert!(
+            req.messages[0]
+                .text_content()
+                .unwrap()
+                .ends_with("\n\nmodel: weak"),
+            "weak label stamped"
+        );
         a.weak_active = false;
         let req = a.build_chat_request();
         assert_eq!(req.model, "m");
-        assert!(req.messages[0].text_content().unwrap().ends_with("\n\nmodel: m"), "primary label replaces weak");
+        assert!(
+            req.messages[0]
+                .text_content()
+                .unwrap()
+                .ends_with("\n\nmodel: m"),
+            "primary label replaces weak"
+        );
         // Stored history keeps the model-free prompt.
         assert!(!a.api_history[0].text_content().unwrap().contains("model: "));
     }
@@ -1369,10 +1428,8 @@ mod model_tests {
     /// teardown deletes another test's fixture mid-run (the editor-test flake
     /// class in MEMORY) — a unique tag makes each test own its dir.
     fn nested_rules_workdir(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "freeloop-rules-turn-{tag}-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("freeloop-rules-turn-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("packages/web/src")).unwrap();
         std::fs::write(dir.join("packages/web/AGENTS.md"), "web: run pnpm test").unwrap();
@@ -1418,11 +1475,15 @@ mod model_tests {
             Arc::from(dir.as_path()),
             ShellPolicy::default(),
         );
-        let args = r#"{"patches":[{"path":"packages/web/src/a.rs","old_string":"a","new_string":"b"}]}"#;
+        let args =
+            r#"{"patches":[{"path":"packages/web/src/a.rs","old_string":"a","new_string":"b"}]}"#;
         a.start_tool_ui("multi_edit", args);
         a.record_tool_outcome("multi_edit", args, "c1", "2 patches applied", None);
         let api_body = a.api_history.last().unwrap().text_content().unwrap();
-        assert!(api_body.contains("[rules: packages/web/AGENTS.md]"), "{api_body}");
+        assert!(
+            api_body.contains("[rules: packages/web/AGENTS.md]"),
+            "{api_body}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1436,12 +1497,38 @@ mod model_tests {
         );
         // run_command is not a rules trigger even when a path appears in args.
         a.start_tool_ui("run_command", "{}");
-        a.record_tool_outcome("run_command", r#"{"command":"cat packages/web/AGENTS.md"}"#, "c1", "out", None);
-        assert!(!a.api_history.last().unwrap().text_content().unwrap().contains("[rules:"));
+        a.record_tool_outcome(
+            "run_command",
+            r#"{"command":"cat packages/web/AGENTS.md"}"#,
+            "c1",
+            "out",
+            None,
+        );
+        assert!(
+            !a.api_history
+                .last()
+                .unwrap()
+                .text_content()
+                .unwrap()
+                .contains("[rules:")
+        );
         // A rules-trigger tool whose path resolves to nothing injects nothing.
         a.start_tool_ui("read_file", "{}");
-        a.record_tool_outcome("read_file", r#"{"path":"does/not/exist.rs"}"#, "c2", "error: no file", None);
-        assert!(!a.api_history.last().unwrap().text_content().unwrap().contains("[rules:"));
+        a.record_tool_outcome(
+            "read_file",
+            r#"{"path":"does/not/exist.rs"}"#,
+            "c2",
+            "error: no file",
+            None,
+        );
+        assert!(
+            !a.api_history
+                .last()
+                .unwrap()
+                .text_content()
+                .unwrap()
+                .contains("[rules:")
+        );
         assert!(a.nested_rules_seen.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1478,7 +1565,14 @@ mod model_tests {
         );
         b.restore_session(loaded);
         b.record_tool_outcome("read_file", args, "c2", "body2", None);
-        assert!(!b.api_history.last().unwrap().text_content().unwrap().contains("[rules:"));
+        assert!(
+            !b.api_history
+                .last()
+                .unwrap()
+                .text_content()
+                .unwrap()
+                .contains("[rules:")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1500,7 +1594,8 @@ mod model_tests {
         assert_eq!(a.turn_skills(), &["lean"], "unknown $ids don't count");
         let ui = a.ui_history.lock().unwrap();
         assert!(
-            ui.iter().any(|m| m.content.contains("skills attached: $lean")),
+            ui.iter()
+                .any(|m| m.content.contains("skills attached: $lean")),
             "transcript note missing"
         );
     }
@@ -1535,9 +1630,10 @@ mod model_tests {
         a.escalate_from_weak(&[call("write_file")]);
         assert!(!a.weak_active, "write escalates");
         let sys = a.ui_history.lock().unwrap();
-        assert!(sys
-            .iter()
-            .any(|m| matches!(m.role, UiRole::System) && m.content.contains("weak model → m")));
+        assert!(
+            sys.iter()
+                .any(|m| matches!(m.role, UiRole::System) && m.content.contains("weak model → m"))
+        );
     }
 
     #[test]
@@ -1550,12 +1646,12 @@ mod model_tests {
             crate::agent::QueuedLine::steer("!ls"),
         ]));
         a.drain_steering(&q);
-        assert!(a
-            .api_history
-            .iter()
-            .any(|m| m.text_content().as_deref() == Some("actually skip that")));
-        let rest: Vec<String> =
-            q.lock().unwrap().iter().map(|l| l.text.clone()).collect();
+        assert!(
+            a.api_history
+                .iter()
+                .any(|m| m.text_content().as_deref() == Some("actually skip that"))
+        );
+        let rest: Vec<String> = q.lock().unwrap().iter().map(|l| l.text.clone()).collect();
         assert_eq!(
             rest,
             vec![
@@ -1578,20 +1674,13 @@ mod model_tests {
             ShellPolicy::default(),
             0,
         )));
-        let steer = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(
-            [crate::agent::QueuedLine::steer("hold on — wrong dir")],
-        )));
+        let steer = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from([
+            crate::agent::QueuedLine::steer("hold on — wrong dir"),
+        ])));
         let (_tx, rx) = watch::channel(false);
-        Agent::run_user_turn_shared(
-            agent,
-            "go".into(),
-            |_| {},
-            rx,
-            None,
-            Some(&steer),
-        )
-        .await
-        .expect("turn");
+        Agent::run_user_turn_shared(agent, "go".into(), |_| {}, rx, None, Some(&steer))
+            .await
+            .expect("turn");
         assert!(steer.lock().unwrap().is_empty());
         let reqs = mock.requests.lock().unwrap();
         let texts: Vec<String> = reqs[0]

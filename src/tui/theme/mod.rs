@@ -52,11 +52,7 @@ pub fn list_message(current: &str) -> String {
     let lines: Vec<String> = THEMES
         .iter()
         .map(|t| {
-            let mark = if t.id == current {
-                " ← current"
-            } else {
-                ""
-            };
+            let mark = if t.id == current { " ← current" } else { "" };
             format!("  {} — {}{mark}", t.id, t.label)
         })
         .collect();
@@ -131,9 +127,7 @@ pub fn role_tag(role: UiRole) -> (&'static str, Style) {
     };
     (
         label,
-        Style::default()
-            .fg(color)
-            .add_modifier(Modifier::BOLD),
+        Style::default().fg(color).add_modifier(Modifier::BOLD),
     )
 }
 
@@ -148,9 +142,7 @@ pub fn tool_header(expanded: bool) -> Style {
 }
 
 pub fn code_block() -> Style {
-    Style::default()
-        .fg(active().code_fg)
-        .bg(active().code_bg)
+    Style::default().fg(active().code_fg).bg(active().code_bg)
 }
 
 /// Bg-only style for painting code-block backgrounds edge-to-edge

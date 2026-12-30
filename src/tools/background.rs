@@ -434,12 +434,20 @@ mod tests {
         // The drain threads can lag the waiter briefly; poll for stderr.
         let mut saw_warn = out.contains("warn");
         for _ in 0..20 {
-            if saw_warn { break }
+            if saw_warn {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(10));
             saw_warn = show(
-                BackgroundArgs { op: "output".into(), command: None, id: Some(id.clone()) },
+                BackgroundArgs {
+                    op: "output".into(),
+                    command: None,
+                    id: Some(id.clone()),
+                },
                 true,
-            ).unwrap().contains("warn");
+            )
+            .unwrap()
+            .contains("warn");
         }
         assert!(saw_warn);
         cancel(BackgroundArgs {
@@ -481,10 +489,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn cancel_prevents_a_delayed_marker_write() {
-        let marker = std::env::temp_dir().join(format!(
-            "freeloop-bg-cancel-marker-{}",
-            std::process::id()
-        ));
+        let marker =
+            std::env::temp_dir().join(format!("freeloop-bg-cancel-marker-{}", std::process::id()));
         let _ = std::fs::remove_file(&marker);
         let started = start(
             &std::env::temp_dir(),
@@ -541,14 +547,20 @@ mod tests {
     #[test]
     fn approval_command_only_for_start_operations() {
         assert_eq!(
-            command_for_approval("background_task", r#"{"op":"start","command":"make serve"}"#).as_deref(),
+            command_for_approval(
+                "background_task",
+                r#"{"op":"start","command":"make serve"}"#
+            )
+            .as_deref(),
             Some("make serve")
         );
         assert!(command_for_approval("background_task", r#"{"op":"list"}"#).is_none());
         assert!(read_only_operation(r#"{"op":"list"}"#));
         assert!(read_only_operation(r#"{"op":"output","id":"bg-1"}"#));
         assert!(!read_only_operation(r#"{"op":"cancel","id":"bg-1"}"#));
-        assert!(!read_only_operation(r#"{"op":"start","command":"make serve"}"#));
+        assert!(!read_only_operation(
+            r#"{"op":"start","command":"make serve"}"#
+        ));
         assert_eq!(
             command_for_approval("run_command", r#"{"command":"ls"}"#).as_deref(),
             Some("ls")

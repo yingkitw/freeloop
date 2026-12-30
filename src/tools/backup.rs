@@ -26,7 +26,8 @@ fn backup_timestamp() -> u64 {
     let mut last = LAST_BACKUP_TS.load(Ordering::Relaxed);
     loop {
         let next = now.max(last.saturating_add(1));
-        match LAST_BACKUP_TS.compare_exchange_weak(last, next, Ordering::Relaxed, Ordering::Relaxed) {
+        match LAST_BACKUP_TS.compare_exchange_weak(last, next, Ordering::Relaxed, Ordering::Relaxed)
+        {
             Ok(_) => return next,
             Err(actual) => last = actual,
         }
@@ -181,7 +182,8 @@ mod tests {
     }
 
     fn tmp(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("freeloop-backup-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("freeloop-backup-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -208,7 +210,11 @@ mod tests {
         fs::write(baks.join("a.txt.notats.bak"), "junk").unwrap();
         let best = latest_backup_for_rel(&dir, "a.txt").unwrap().unwrap();
         assert!(best.ends_with("a.txt.200.bak"), "best = {best:?}");
-        assert!(latest_backup_for_rel(&dir, "missing.txt").unwrap().is_none());
+        assert!(
+            latest_backup_for_rel(&dir, "missing.txt")
+                .unwrap()
+                .is_none()
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

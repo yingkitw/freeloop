@@ -71,11 +71,7 @@ pub(crate) enum WriteCallGate {
 /// ANY denied target refuses the whole call (a multi_edit is atomic — it
 /// can't partially apply). Allow requires EVERY target allowed; a mixed
 /// batch stays interactive so the uncovered files still prompt.
-pub(crate) fn gate_write_call(
-    rules: &[PolicyRule],
-    name: &str,
-    args: &str,
-) -> WriteCallGate {
+pub(crate) fn gate_write_call(rules: &[PolicyRule], name: &str, args: &str) -> WriteCallGate {
     let paths = write_target_paths(name, args);
     if paths.is_empty() {
         return WriteCallGate::Interactive;
@@ -144,7 +140,10 @@ mod tests {
         assert_eq!(eval_write_policy(&r, "src/a.rs"), Some(PolicyAction::Allow));
         // Reversed order flips the verdict — ordering IS the enforcement.
         let flipped = rules(&[("allow", &["**"]), ("deny", &[".env"])]);
-        assert_eq!(eval_write_policy(&flipped, ".env"), Some(PolicyAction::Allow));
+        assert_eq!(
+            eval_write_policy(&flipped, ".env"),
+            Some(PolicyAction::Allow)
+        );
     }
 
     #[test]
@@ -163,7 +162,10 @@ mod tests {
         // `.env` exact does not match `.envx` — but `.env.*` does.
         let env = rules(&[("deny", &[".env", ".env.*"])]);
         assert_eq!(eval_write_policy(&env, ".envx"), None);
-        assert_eq!(eval_write_policy(&env, ".env.local"), Some(PolicyAction::Deny));
+        assert_eq!(
+            eval_write_policy(&env, ".env.local"),
+            Some(PolicyAction::Deny)
+        );
     }
 
     #[test]
@@ -180,21 +182,35 @@ mod tests {
     fn allow_requires_every_target_covered() {
         let r = rules(&[("allow", &["src/**"])]);
         let covered = r#"{"edits":[{"path":"src/a.rs","old_string":"x","new_string":"y"},{"path":"src/b.rs","old_string":"x","new_string":"y"}]}"#;
-        assert_eq!(gate_write_call(&r, "multi_edit", covered), WriteCallGate::PolicyAllowed);
+        assert_eq!(
+            gate_write_call(&r, "multi_edit", covered),
+            WriteCallGate::PolicyAllowed
+        );
         // One uncovered target keeps the whole call interactive.
         let mixed = r#"{"edits":[{"path":"src/a.rs","old_string":"x","new_string":"y"},{"path":"README.md","old_string":"x","new_string":"y"}]}"#;
-        assert_eq!(gate_write_call(&r, "multi_edit", mixed), WriteCallGate::Interactive);
+        assert_eq!(
+            gate_write_call(&r, "multi_edit", mixed),
+            WriteCallGate::Interactive
+        );
     }
 
     #[test]
     fn single_file_tools_gate_on_their_path() {
         let r = rules(&[("deny", &["secrets/**"]), ("allow", &["src/**"])]);
         assert_eq!(
-            gate_write_call(&r, "write_file", r#"{"path":"secrets/key.pem","content":"x"}"#),
+            gate_write_call(
+                &r,
+                "write_file",
+                r#"{"path":"secrets/key.pem","content":"x"}"#
+            ),
             WriteCallGate::PolicyDenied("secrets/key.pem".into())
         );
         assert_eq!(
-            gate_write_call(&r, "patch_file", r#"{"path":"src/a.rs","old_string":"x","new_string":"y"}"#),
+            gate_write_call(
+                &r,
+                "patch_file",
+                r#"{"path":"src/a.rs","old_string":"x","new_string":"y"}"#
+            ),
             WriteCallGate::PolicyAllowed
         );
         assert_eq!(
@@ -206,6 +222,9 @@ mod tests {
     #[test]
     fn unparseable_args_stay_interactive() {
         let r = rules(&[("allow", &["**"])]);
-        assert_eq!(gate_write_call(&r, "write_file", "junk"), WriteCallGate::Interactive);
+        assert_eq!(
+            gate_write_call(&r, "write_file", "junk"),
+            WriteCallGate::Interactive
+        );
     }
 }

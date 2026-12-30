@@ -88,10 +88,15 @@ impl McpManager {
     /// One tool's `inputSchema` JSON (compact, capped) for on-demand discovery.
     pub async fn tool_schema(&mut self, server: &str, tool: &str) -> Result<String> {
         self.ensure(server).await?;
-        let tools = self.servers.get(server).map(|s| s.tools.as_slice()).unwrap_or(&[]);
-        let Some(entry) = tools.iter().find(|t| {
-            t.get("name").and_then(Value::as_str) == Some(tool)
-        }) else {
+        let tools = self
+            .servers
+            .get(server)
+            .map(|s| s.tools.as_slice())
+            .unwrap_or(&[]);
+        let Some(entry) = tools
+            .iter()
+            .find(|t| t.get("name").and_then(Value::as_str) == Some(tool))
+        else {
             bail!("unknown MCP tool `{tool}` on `{server}`");
         };
         let schema = entry
@@ -109,11 +114,8 @@ impl McpManager {
     pub async fn call(&mut self, server: &str, tool: &str, arguments: Value) -> Result<String> {
         let result = {
             let srv = self.ensure(server).await?;
-            srv.rpc(
-                "tools/call",
-                json!({"name": tool, "arguments": arguments}),
-            )
-            .await
+            srv.rpc("tools/call", json!({"name": tool, "arguments": arguments}))
+                .await
         };
         let result = match result {
             Ok(r) => r,
@@ -166,7 +168,8 @@ impl McpManager {
 
 pub(crate) fn filter_tools(mut tools: Vec<Value>, spec: &McpSpec) -> Vec<Value> {
     if !spec.enabled_tools.is_empty() {
-        let allow: std::collections::HashSet<_> = spec.enabled_tools.iter().map(String::as_str).collect();
+        let allow: std::collections::HashSet<_> =
+            spec.enabled_tools.iter().map(String::as_str).collect();
         tools.retain(|t| {
             t.get("name")
                 .and_then(Value::as_str)
@@ -174,7 +177,8 @@ pub(crate) fn filter_tools(mut tools: Vec<Value>, spec: &McpSpec) -> Vec<Value> 
         });
     }
     if !spec.disabled_tools.is_empty() {
-        let deny: std::collections::HashSet<_> = spec.disabled_tools.iter().map(String::as_str).collect();
+        let deny: std::collections::HashSet<_> =
+            spec.disabled_tools.iter().map(String::as_str).collect();
         tools.retain(|t| {
             t.get("name")
                 .and_then(Value::as_str)
@@ -218,9 +222,8 @@ pub(crate) fn format_tool_list(tools: &[Value]) -> String {
         bytes += line_bytes;
         lines.push(line);
     }
-    lines.push(
-        "Use mcp_call with schema:true and tool set to fetch one tool's inputSchema.".into(),
-    );
+    lines
+        .push("Use mcp_call with schema:true and tool set to fetch one tool's inputSchema.".into());
     lines.join("\n")
 }
 
@@ -266,7 +269,10 @@ impl McpServer {
         .await
         .context("MCP initialize")?;
         srv.notify("notifications/initialized").await?;
-        let listed = srv.rpc("tools/list", json!({})).await.context("MCP tools/list")?;
+        let listed = srv
+            .rpc("tools/list", json!({}))
+            .await
+            .context("MCP tools/list")?;
         let raw = listed
             .get("tools")
             .and_then(Value::as_array)

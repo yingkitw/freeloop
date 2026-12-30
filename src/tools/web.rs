@@ -68,7 +68,11 @@ fn web_client() -> reqwest::Client {
 
 /// Parse args then GET, honoring the turn cancel token. Always returns
 /// `ToolOutcome::ok` — errors go to the model as text like other tools.
-pub async fn run(_workdir: &Path, args: &str, cancel: Option<&watch::Receiver<bool>>) -> ToolOutcome {
+pub async fn run(
+    _workdir: &Path,
+    args: &str,
+    cancel: Option<&watch::Receiver<bool>>,
+) -> ToolOutcome {
     let fut = async {
         match parse_args(args) {
             Ok(a) => match fetch(&web_client(), a).await {
@@ -259,7 +263,10 @@ fn format_search_results(value: &serde_json::Value, kind: &str, count: usize) ->
     };
     let mut out = String::new();
     for (i, item) in results.iter().take(count).enumerate() {
-        let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("(untitled)");
+        let title = item
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("(untitled)");
         let url = item.get("url").and_then(|v| v.as_str()).unwrap_or("");
         let snippet = item
             .get("description")
@@ -333,8 +340,28 @@ async fn fetch(client: &reqwest::Client, a: FetchArgs) -> Result<String> {
 /// Not a renderer — just keeps fetched docs readable for the model.
 fn strip_html(input: &str) -> String {
     const BLOCK: &[&str] = &[
-        "p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article",
-        "header", "footer", "ul", "ol", "table", "pre", "blockquote", "nav", "main",
+        "p",
+        "div",
+        "br",
+        "li",
+        "tr",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "section",
+        "article",
+        "header",
+        "footer",
+        "ul",
+        "ol",
+        "table",
+        "pre",
+        "blockquote",
+        "nav",
+        "main",
     ];
     let mut out = String::with_capacity(input.len() / 2);
     let mut rest = input;
@@ -437,14 +464,9 @@ mod tests {
         // Leak only for the test-local server body lifetime.
         let resp: &'static str = Box::leak(resp.into_boxed_str());
         let base = serve_once(resp).await;
-        let out = fetch(
-            &build_http_client(),
-            FetchArgs {
-                url: base,
-            },
-        )
-        .await
-        .unwrap();
+        let out = fetch(&build_http_client(), FetchArgs { url: base })
+            .await
+            .unwrap();
         assert!(out.contains("Doc & Guide"));
         assert!(!out.contains("<h1>"));
         assert!(!out.contains("x()"));
@@ -564,10 +586,16 @@ mod tests {
     #[test]
     fn search_error_covers_quota_rate_limit_and_plain_bodies() {
         let rate = search_error(reqwest::StatusCode::TOO_MANY_REQUESTS, "{}");
-        assert!(rate.contains("429") && rate.contains("rate limited"), "{rate}");
+        assert!(
+            rate.contains("429") && rate.contains("rate limited"),
+            "{rate}"
+        );
         let quota = search_error(reqwest::StatusCode::PAYMENT_REQUIRED, "{}");
         assert!(quota.contains("402") && quota.contains("plan"), "{quota}");
-        let plain = search_error(reqwest::StatusCode::INTERNAL_SERVER_ERROR, "upstream exploded");
+        let plain = search_error(
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            "upstream exploded",
+        );
         assert!(plain.contains("upstream exploded"), "{plain}");
         let empty = search_error(reqwest::StatusCode::BAD_GATEWAY, "");
         assert_eq!(empty, "Brave search HTTP 502 Bad Gateway");
@@ -601,7 +629,8 @@ mod tests {
     }
 
     #[test]
-    fn search_args_reject_overlong_queries() {        let rt = tokio::runtime::Runtime::new().unwrap();
+    fn search_args_reject_overlong_queries() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
         let err = rt
             .block_on(search(
                 &build_http_client(),

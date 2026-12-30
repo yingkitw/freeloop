@@ -27,8 +27,9 @@ pub(super) fn resolve_model_args(args: &[&str], app: &App) -> Result<Option<Mode
         return Ok(None);
     };
     match (Provider::from_id(first), args.get(1)) {
-        (Some(p), name) => model_switch(p, name.copied().unwrap_or_else(|| p.default_model()), cfg)
-            .map(Some),
+        (Some(p), name) => {
+            model_switch(p, name.copied().unwrap_or_else(|| p.default_model()), cfg).map(Some)
+        }
         (None, None) => {
             if let Ok(n) = first.parse::<usize>() {
                 return match n.checked_sub(1).and_then(|i| app.model_choices.get(i)) {
@@ -116,7 +117,10 @@ pub(crate) fn format_model_list(
     for (p, res) in entries {
         match res {
             Ok(models) if models.is_empty() => {
-                out.push_str(&format!("\n  {}: endpoint returned no models", provider_name(*p)));
+                out.push_str(&format!(
+                    "\n  {}: endpoint returned no models",
+                    provider_name(*p)
+                ));
             }
             Ok(models) => {
                 for m in models {
@@ -142,10 +146,7 @@ pub(crate) fn format_model_list(
 /// match against the model id or the provider name. Returns 0-based indices
 /// into `choices` in list order (so the first match is the first listed).
 /// Empty input matches nothing — the pending state just shows the full list.
-pub(crate) fn model_filter_matches(
-    input: &str,
-    choices: &[(Provider, String)],
-) -> Vec<usize> {
+pub(crate) fn model_filter_matches(input: &str, choices: &[(Provider, String)]) -> Vec<usize> {
     let q = input.trim().to_lowercase();
     if q.is_empty() {
         return Vec::new();
@@ -176,12 +177,18 @@ pub(crate) fn format_model_filter_hint(
         return Some(if matches.is_empty() {
             "model: no match".into()
         } else {
-            format!("model: {} match{}", matches.len(), if matches.len() == 1 { "" } else { "es" })
+            format!(
+                "model: {} match{}",
+                matches.len(),
+                if matches.len() == 1 { "" } else { "es" }
+            )
         });
     }
     let q = input.trim();
     if matches.is_empty() {
-        return Some(format!("model: no match for '{q}' — Enter sends as message"));
+        return Some(format!(
+            "model: no match for '{q}' — Enter sends as message"
+        ));
     }
     let shown: Vec<String> = matches
         .iter()
@@ -269,7 +276,9 @@ mod tests {
         let mut app = app();
         app.config.base_url = "https://custom.example/v1".into();
         app.config.api_key = "k".into();
-        let sw = resolve_model_args(&["some-new-model"], &app).unwrap().unwrap();
+        let sw = resolve_model_args(&["some-new-model"], &app)
+            .unwrap()
+            .unwrap();
         assert_eq!(sw.provider, Provider::Kimi);
         assert_eq!(sw.model, "some-new-model");
         assert_eq!(sw.base_url, "https://custom.example/v1");
@@ -280,7 +289,9 @@ mod tests {
     fn same_provider_flag_with_name_is_accepted_not_ambiguous() {
         let app = app();
         // cfg.provider == kimi: `/model kimi extra` is a same-provider model set.
-        let sw = resolve_model_args(&["kimi", "extra"], &app).unwrap().unwrap();
+        let sw = resolve_model_args(&["kimi", "extra"], &app)
+            .unwrap()
+            .unwrap();
         assert_eq!(sw.provider, Provider::Kimi);
         assert_eq!(sw.model, "extra");
     }
@@ -288,7 +299,9 @@ mod tests {
     #[test]
     fn unknown_word_with_extra_arg_bails_with_usage() {
         let app = app();
-        let err = resolve_model_args(&["foo", "bar"], &app).unwrap_err().to_string();
+        let err = resolve_model_args(&["foo", "bar"], &app)
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("unexpected argument"), "{err}");
     }
 
@@ -302,7 +315,9 @@ mod tests {
             return;
         }
         let app = app();
-        let sw = resolve_model_args(&["glm", "glm-4.6"], &app).unwrap().unwrap();
+        let sw = resolve_model_args(&["glm", "glm-4.6"], &app)
+            .unwrap()
+            .unwrap();
         assert_eq!(sw.provider, Provider::Glm);
         assert_eq!(sw.model, "glm-4.6");
         assert_eq!(sw.base_url, "https://api.z.ai/api/paas/v4");

@@ -443,10 +443,7 @@ impl App {
     }
 }
 
-pub fn expandable_msg_at_line(
-    abs_line: usize,
-    spans: &[(usize, usize, usize)],
-) -> Option<usize> {
+pub fn expandable_msg_at_line(abs_line: usize, spans: &[(usize, usize, usize)]) -> Option<usize> {
     spans
         .iter()
         .find(|(start, end, _)| abs_line >= *start && abs_line < *end)
@@ -480,8 +477,14 @@ mod tests {
         app.status = "thinking\u{2026}".into();
         let label = app.busy_label();
         assert!(label.contains("thinking"), "{label}");
-        assert!(!label.contains("\u{2026}\u{2026}"), "doubled ellipsis: {label}");
-        assert!(!label.contains("\u{2026}."), "ellipsis fighting dots: {label}");
+        assert!(
+            !label.contains("\u{2026}\u{2026}"),
+            "doubled ellipsis: {label}"
+        );
+        assert!(
+            !label.contains("\u{2026}."),
+            "ellipsis fighting dots: {label}"
+        );
     }
 
     #[test]
@@ -513,12 +516,12 @@ mod tests {
     #[test]
     fn resolve_ask_sends_answer_or_decline() {
         let mut app = App::new(crate::config::AppConfig {
-                                                  provider: crate::config::Provider::Glm,
-                                                  model: "m".into(),
-                                                  base_url: "http://x".into(),
-                                                  api_key: "k".into(),
-                                                  ..AppConfig::test()
-                                              });
+            provider: crate::config::Provider::Glm,
+            model: "m".into(),
+            base_url: "http://x".into(),
+            api_key: "k".into(),
+            ..AppConfig::test()
+        });
         let (tx, rx) = tokio::sync::oneshot::channel();
         app.pending_ask = Some(AskUserRequest {
             question: "which file?".into(),

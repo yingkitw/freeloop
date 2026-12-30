@@ -109,8 +109,16 @@ fn doctor_check_reports_without_key_error_first() {
     let out = run_isolated(
         &home,
         &[
-            "doctor", "--check", "--provider", "kimi", "--kimi-api-key", "k",
-            "--model", "m", "--workdir", home.to_str().unwrap(),
+            "doctor",
+            "--check",
+            "--provider",
+            "kimi",
+            "--kimi-api-key",
+            "k",
+            "--model",
+            "m",
+            "--workdir",
+            home.to_str().unwrap(),
         ],
     );
     assert!(out.status.success(), "stderr: {}", stderr(&out));
@@ -128,10 +136,26 @@ fn migrate_fresh_machine_prints_setup_steps_instead_of_dead_end() {
     // repeat the failure.
     let home = tmp("migrate-fresh");
     let out = run_isolated(&home, &["migrate"]);
-    assert!(stdout(&out).contains("ZAI_API_KEY"), "stdout: {}", stdout(&out));
-    assert!(stdout(&out).contains("MOONSHOT_API_KEY"), "stdout: {}", stdout(&out));
-    assert!(stdout(&out).contains("MINIMAX_API_KEY"), "stdout: {}", stdout(&out));
-    assert!(stdout(&out).contains("freeloop --provider"), "stdout: {}", stdout(&out));
+    assert!(
+        stdout(&out).contains("ZAI_API_KEY"),
+        "stdout: {}",
+        stdout(&out)
+    );
+    assert!(
+        stdout(&out).contains("MOONSHOT_API_KEY"),
+        "stdout: {}",
+        stdout(&out)
+    );
+    assert!(
+        stdout(&out).contains("MINIMAX_API_KEY"),
+        "stdout: {}",
+        stdout(&out)
+    );
+    assert!(
+        stdout(&out).contains("freeloop --provider"),
+        "stdout: {}",
+        stdout(&out)
+    );
     // Not configured — the process must not pretend success.
     assert!(!out.status.success());
     // ...and no config was half-written.
@@ -143,7 +167,11 @@ fn migrate_fresh_machine_prints_setup_steps_instead_of_dead_end() {
 fn doctor_check_unconfigured_prints_setup_steps() {
     let home = tmp("doctor-fresh");
     let out = run_isolated(&home, &["doctor", "--check"]);
-    assert!(stdout(&out).contains("Two ways to set it up"), "stdout: {}", stdout(&out));
+    assert!(
+        stdout(&out).contains("Two ways to set it up"),
+        "stdout: {}",
+        stdout(&out)
+    );
     assert!(!out.status.success());
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -339,7 +367,11 @@ fn exec_prints_mock_reply() {
         ],
     );
     assert!(out.status.success(), "stderr: {}", stderr(&out));
-    assert!(stdout(&out).contains("hello from mock"), "out: {}", stdout(&out));
+    assert!(
+        stdout(&out).contains("hello from mock"),
+        "out: {}",
+        stdout(&out)
+    );
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -366,7 +398,11 @@ fn exec_vercel_gateway_slug_round_trips() {
         ],
     );
     assert!(out.status.success(), "stderr: {}", stderr(&out));
-    assert!(stdout(&out).contains("gateway reply"), "out: {}", stdout(&out));
+    assert!(
+        stdout(&out).contains("gateway reply"),
+        "out: {}",
+        stdout(&out)
+    );
     // The creator/model slug must reach the wire verbatim — any layer that
     // mangles the '/' would 404 on the gateway (model not found).
     let body = reqs.lock().unwrap()[0].clone();
@@ -435,13 +471,14 @@ fn exec_json_wraps_reply() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
-
 #[test]
 fn exec_jsonl_streams_turn_items_and_usage() {
     let home = tmp("execjsonl");
     let body = format!(
         "{}{}data: [DONE]\n\n",
-        sse_chunk(serde_json::json!({"choices":[{"delta":{"content":"jsonl reply"},"finish_reason":null}]})),
+        sse_chunk(
+            serde_json::json!({"choices":[{"delta":{"content":"jsonl reply"},"finish_reason":null}]})
+        ),
         sse_chunk(serde_json::json!({
             "choices":[{"delta":{},"finish_reason":"stop"}],
             "usage":{"prompt_tokens":10,"completion_tokens":3,"total_tokens":13}
@@ -475,7 +512,12 @@ fn exec_jsonl_streams_turn_items_and_usage() {
     let types: Vec<&str> = events.iter().filter_map(|e| e["type"].as_str()).collect();
     assert_eq!(
         types,
-        vec!["turn.started", "item.updated", "item.completed", "turn.completed"],
+        vec![
+            "turn.started",
+            "item.updated",
+            "item.completed",
+            "turn.completed"
+        ],
         "events: {events:?}"
     );
     assert_eq!(events[1]["item"]["type"], "agent_message");
@@ -490,7 +532,11 @@ fn import_opencode_copies_assets_into_isolated_config() {
     let home = tmp("import");
     let src = tmp("import-src");
     let oc = src.join("opencode.json");
-    std::fs::write(&oc, r#"{"mcp": {"srv": {"command": "x"}}, "instructions": []}"#).unwrap();
+    std::fs::write(
+        &oc,
+        r#"{"mcp": {"srv": {"command": "x"}}, "instructions": []}"#,
+    )
+    .unwrap();
 
     let out = run_isolated(
         &home,

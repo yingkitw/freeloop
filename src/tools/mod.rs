@@ -1,5 +1,5 @@
-mod backup;
 mod background;
+mod backup;
 mod calc;
 mod diff;
 mod edit_match;
@@ -9,11 +9,13 @@ mod glob_pattern;
 mod glob_search;
 mod grep;
 pub(crate) mod injection;
-pub(crate) mod sandbox;
 mod json_repair;
 mod multi_edit;
+mod outcome;
 mod preview;
 pub(crate) mod redact;
+pub(crate) mod sandbox;
+mod schemas;
 pub(crate) mod shell;
 mod shell_deny;
 mod shell_policy;
@@ -21,16 +23,16 @@ mod shell_readonly;
 pub(crate) mod todo;
 mod walk;
 pub mod web;
-mod outcome;
-mod schemas;
 
-pub use backup::restore_from_backup;
 pub use background::BackgroundCleanup;
-pub(crate) use background::{command_for_approval, read_only_operation as background_read_only_operation};
-pub(crate) use preview::{WritePreview, preview_write_call};
+pub(crate) use background::{
+    command_for_approval, read_only_operation as background_read_only_operation,
+};
+pub use backup::restore_from_backup;
+pub(crate) use glob_pattern::glob_matches;
 #[cfg(test)]
 pub(crate) use preview::PreviewContent;
-pub(crate) use glob_pattern::glob_matches;
+pub(crate) use preview::{WritePreview, preview_write_call};
 pub use shell::RunCommandArgs;
 pub use shell_policy::ShellPolicy;
 
@@ -68,7 +70,10 @@ pub(crate) fn ensure_freeloop_dir(workdir: &Path) -> Option<PathBuf> {
     std::fs::create_dir_all(&dir).ok()?;
     let gi = dir.join(".gitignore");
     if !gi.exists() {
-        let _ = std::fs::write(&gi, "audit.log*\nbackups/\ntodos.json\nmemory.json\nbackground/\n");
+        let _ = std::fs::write(
+            &gi,
+            "audit.log*\nbackups/\ntodos.json\nmemory.json\nbackground/\n",
+        );
     }
     Some(dir)
 }
@@ -118,14 +123,18 @@ fn execute_tool_raw(
             Ok(s) => ToolOutcome::ok(s),
             Err(e) => ToolOutcome::ok(format!("error: {e:#}")),
         },
-        "write_file" => match parse::<fs::WriteFileArgs>(arguments).and_then(|a| fs::write_file(workdir, a)) {
-            Ok(out) => ToolOutcome::with_diff(out.summary, out.file_diff),
-            Err(e) => ToolOutcome::ok(format!("error: {e:#}")),
-        },
-        "patch_file" => match parse::<fs::PatchFileArgs>(arguments).and_then(|a| fs::patch_file(workdir, a)) {
-            Ok(out) => ToolOutcome::with_diff(out.summary, out.file_diff),
-            Err(e) => ToolOutcome::ok(format!("error: {e:#}")),
-        },
+        "write_file" => {
+            match parse::<fs::WriteFileArgs>(arguments).and_then(|a| fs::write_file(workdir, a)) {
+                Ok(out) => ToolOutcome::with_diff(out.summary, out.file_diff),
+                Err(e) => ToolOutcome::ok(format!("error: {e:#}")),
+            }
+        }
+        "patch_file" => {
+            match parse::<fs::PatchFileArgs>(arguments).and_then(|a| fs::patch_file(workdir, a)) {
+                Ok(out) => ToolOutcome::with_diff(out.summary, out.file_diff),
+                Err(e) => ToolOutcome::ok(format!("error: {e:#}")),
+            }
+        }
         "multi_edit" => match parse::<multi_edit::MultiEditArgs>(arguments)
             .and_then(|a| multi_edit::multi_edit(workdir, a))
         {
@@ -173,10 +182,12 @@ fn execute_tool_raw(
                 Err(e) => ToolOutcome::ok(format!("error: {e:#}")),
             }
         }
-        "todo_write" => match parse::<todo::TodoArgs>(arguments).and_then(|a| todo::todo_write(workdir, a)) {
-            Ok(s) => ToolOutcome::ok(s),
-            Err(e) => ToolOutcome::ok(format!("error: {e:#}")),
-        },
+        "todo_write" => {
+            match parse::<todo::TodoArgs>(arguments).and_then(|a| todo::todo_write(workdir, a)) {
+                Ok(s) => ToolOutcome::ok(s),
+                Err(e) => ToolOutcome::ok(format!("error: {e:#}")),
+            }
+        }
         other => ToolOutcome::ok(format!("error: unknown tool {other}")),
     }
 }
@@ -233,7 +244,14 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.txt"), "alpha\nbeta\n").unwrap();
         let args = r#"{"path":"a.txt","old_string":"beta\n","new_string":"gamma\n"}"#;
-        let out = execute_tool(&dir, "patch_file", args, &ShellPolicy::default(), false, None);
+        let out = execute_tool(
+            &dir,
+            "patch_file",
+            args,
+            &ShellPolicy::default(),
+            false,
+            None,
+        );
         assert!(out.file_diff.is_some());
         let text = fs::read_to_string(dir.join("a.txt")).unwrap();
         assert_eq!(text, "alpha\ngamma\n");
@@ -247,7 +265,14 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.rs"), "    fn foo() {\n        bar();\n    }\n").unwrap();
         let args = r#"{"path":"a.rs","old_string":"fn foo() {\n    bar();\n}\n","new_string":"fn foo() {\n    baz();\n}\n"}"#;
-        let out = execute_tool(&dir, "patch_file", args, &ShellPolicy::default(), false, None);
+        let out = execute_tool(
+            &dir,
+            "patch_file",
+            args,
+            &ShellPolicy::default(),
+            false,
+            None,
+        );
         assert!(out.body.contains("wrote"));
         let text = fs::read_to_string(dir.join("a.rs")).unwrap();
         assert!(text.contains("baz();"));
@@ -262,7 +287,14 @@ mod tests {
         fs::write(dir.join("a.txt"), "one\n").unwrap();
         fs::write(dir.join("b.txt"), "two\n").unwrap();
         let args = r#"{"edits":[{"path":"a.txt","old_string":"one\n","new_string":"ONE\n"},{"path":"b.txt","old_string":"two\n","new_string":"TWO\n"}]}"#;
-        let out = execute_tool(&dir, "multi_edit", args, &ShellPolicy::default(), false, None);
+        let out = execute_tool(
+            &dir,
+            "multi_edit",
+            args,
+            &ShellPolicy::default(),
+            false,
+            None,
+        );
         assert!(out.body.contains("1."));
         assert!(out.body.contains("2."));
         assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "ONE\n");
@@ -273,7 +305,14 @@ mod tests {
     fn shell_deny_blocks_root_rm() {
         let dir = std::env::temp_dir();
         let args = r#"{"command":"rm -rf /"}"#;
-        let out = execute_tool(&dir, "run_command", args, &ShellPolicy::default(), false, None);
+        let out = execute_tool(
+            &dir,
+            "run_command",
+            args,
+            &ShellPolicy::default(),
+            false,
+            None,
+        );
         assert!(out.body.contains("denied"));
     }
 
@@ -283,7 +322,14 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let args = r#"{"path":"x.txt","content":"hi",}"#;
-        let out = execute_tool(&dir, "write_file", args, &ShellPolicy::default(), false, None);
+        let out = execute_tool(
+            &dir,
+            "write_file",
+            args,
+            &ShellPolicy::default(),
+            false,
+            None,
+        );
         assert!(out.body.contains("wrote"), "{}", out.body);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -295,7 +341,14 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.txt"), "old\n").unwrap();
         let args = r#"{"path":"a.txt","content":"new\n"}"#;
-        let out = execute_tool(&dir, "write_file", args, &ShellPolicy::default(), false, None);
+        let out = execute_tool(
+            &dir,
+            "write_file",
+            args,
+            &ShellPolicy::default(),
+            false,
+            None,
+        );
         assert!(out.file_diff.is_some());
         let fd = out.file_diff.unwrap();
         assert_eq!(fd.lines_added, 1);

@@ -2,10 +2,8 @@ mod profile;
 mod scan;
 mod write;
 
-pub use profile::{
-    Keys, ModelProfile, infer_provider_from_env, map_opencode_provider_id,
-};
 pub(crate) use profile::provider_from_base_url;
+pub use profile::{Keys, ModelProfile, infer_provider_from_env, map_opencode_provider_id};
 pub use scan::{DetectedTool, format_scan_report, scan_local_tools};
 pub use write::{config_lines, write_config};
 
@@ -24,7 +22,7 @@ pub fn bootstrap_if_needed() -> Result<Option<String>> {
     let Some(tool) = pick_best(scan_local_tools()) else {
         return Ok(None);
     };
-  eprintln!(
+    eprintln!(
         "freeloop: no config.toml — migrating from {} ({})",
         tool.name,
         tool.config_path.display()
@@ -53,7 +51,9 @@ pub fn run_migrate(dry_run: bool, only: Option<&str>) -> Result<()> {
         // setup when a terminal answers; exact manual steps otherwise.
         // (`--from <tool>` is explicit intent — keep the specific error.)
         if only.is_some() {
-            anyhow::bail!("no recognizable agent config on this machine; set API keys and --model manually");
+            anyhow::bail!(
+                "no recognizable agent config on this machine; set API keys and --model manually"
+            );
         }
         return bootstrap_fresh_machine();
     };
@@ -95,8 +95,8 @@ pub(crate) fn manual_setup_steps() -> String {
 /// (TTY) — three questions, then config.toml; non-TTY — the manual steps.
 fn bootstrap_fresh_machine() -> Result<()> {
     use crate::config::Provider;
-    use std::io::Write;
     use std::io::IsTerminal;
+    use std::io::Write;
 
     if !std::io::stdin().is_terminal() {
         println!("{}", manual_setup_steps());
@@ -122,14 +122,21 @@ fn bootstrap_fresh_machine() -> Result<()> {
     let mut model_line = String::new();
     std::io::stdin().read_line(&mut model_line)?;
     let model = model_line.trim();
-    let model = if model.is_empty() { provider.default_model() } else { model };
+    let model = if model.is_empty() {
+        provider.default_model()
+    } else {
+        model
+    };
 
     crate::config::save_provider_choice(provider, model)?;
     println!("wrote {}", crate::config::config_path().display());
     match std::env::var(provider.env_var()) {
         Ok(_) => println!("{} is set — run `freeloop` to start.", provider.env_var()),
         Err(_) => {
-            println!("{} is not set. Either export it, or add this to the config file:", provider.env_var());
+            println!(
+                "{} is not set. Either export it, or add this to the config file:",
+                provider.env_var()
+            );
             println!("  [keys]");
             println!("  {} = \"...\"", provider.id());
         }
@@ -140,7 +147,10 @@ fn bootstrap_fresh_machine() -> Result<()> {
 fn pick_best(tools: Vec<DetectedTool>) -> Option<DetectedTool> {
     const ORDER: &[&str] = &["opencode", "claude-code", "codex", "aider", "pi", "cursor"];
     for name in ORDER {
-        if let Some(t) = tools.iter().find(|t| t.name == *name && t.profile.is_some()) {
+        if let Some(t) = tools
+            .iter()
+            .find(|t| t.name == *name && t.profile.is_some())
+        {
             return Some(t.clone());
         }
     }
@@ -159,9 +169,7 @@ fn apply_tool(tool: &DetectedTool) -> Result<()> {
                 .clone()
                 .context(format!("{other} has no model profile to import"))?;
             let cfg_path = config_path();
-            let dir = cfg_path
-                .parent()
-                .context("config directory")?;
+            let dir = cfg_path.parent().context("config directory")?;
             fs::create_dir_all(dir)?;
             write_config(&profile, dir)?;
             if let Some(mcp) = &tool.mcp_json {
@@ -192,8 +200,7 @@ mod tests {
 
     #[test]
     fn pick_best_prefers_opencode_over_others() {
-        let picked = pick_best(vec![tool("aider", true), tool("opencode", true)])
-            .unwrap();
+        let picked = pick_best(vec![tool("aider", true), tool("opencode", true)]).unwrap();
         assert_eq!(picked.name, "opencode");
     }
 

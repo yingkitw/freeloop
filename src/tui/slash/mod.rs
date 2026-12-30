@@ -6,11 +6,11 @@ use crate::agent::{Agent, context_usage_text};
 use crate::commands::SlashDef;
 use crate::provider::LlmClient;
 use crate::session;
+use crate::tui::App;
 use crate::tui::app::AgentEvent;
 use crate::tui::clipboard::{copy_payload_from_markdown, set_text};
-use crate::tui::theme;
-use crate::tui::App;
 use crate::tui::info::{context_details, provider_name};
+use crate::tui::theme;
 
 mod btw;
 mod model;
@@ -29,29 +29,74 @@ const COMMANDS: &[(&str, &str)] = &[
     ("editor", "compose the prompt in $EDITOR"),
     ("quit", "exit (same as q)"),
     ("status", "show model, path, and context"),
-    ("model", "list/switch model — fetches /models per keyed provider"),
-    ("memory", "remember/search/delete project or global memories"),
+    (
+        "model",
+        "list/switch model — fetches /models per keyed provider",
+    ),
+    (
+        "memory",
+        "remember/search/delete project or global memories",
+    ),
     ("context", "context breakdown and token usage"),
     ("reload", "re-read config.toml [shell] policy"),
-    ("trust", "trust this workdir's .freeloop/config.toml (persisted)"),
+    (
+        "trust",
+        "trust this workdir's .freeloop/config.toml (persisted)",
+    ),
     ("quiet", "toggle per-step token sys lines"),
     ("skills", "list discovered agent skills"),
-    ("export", "write UI transcript as markdown/json/csv in workdir"),
-    ("copy", "copy last reply (or last ``` fence with /copy code) to clipboard"),
-    ("diff", "replay this session's file changes as expandable diff rows"),
+    (
+        "export",
+        "write UI transcript as markdown/json/csv in workdir",
+    ),
+    (
+        "copy",
+        "copy last reply (or last ``` fence with /copy code) to clipboard",
+    ),
+    (
+        "diff",
+        "replay this session's file changes as expandable diff rows",
+    ),
     ("theme", "list or set TUI color theme (mocha, hc)"),
-    ("compact", "compact old tool results in API history (no model call); /compact <focus> queues a focused rolling summary"),
-    ("yolo", "toggle auto-approval of shell y/n and write prompts (deny lists + [[policy]] still apply)"),
-    ("rewind", "drop the last n user turns into a restorable branch (/rewind [n])"),
-    ("branch", "list or swap rewind branches back in (/branch [n])"),
-    ("undo", "restore files edited on the last turn from .freeloop/backups"),
-    ("plan", "toggle plan mode — read-only tools only (no writes/shell)"),
-    ("btw", "ask a side question in a read-only child — answer lands in [sys], chat untouched"),
-    ("fork", "checkpoint this session as a named fork (/fork [name])"),
+    (
+        "compact",
+        "compact old tool results in API history (no model call); /compact <focus> queues a focused rolling summary",
+    ),
+    (
+        "yolo",
+        "toggle auto-approval of shell y/n and write prompts (deny lists + [[policy]] still apply)",
+    ),
+    (
+        "rewind",
+        "drop the last n user turns into a restorable branch (/rewind [n])",
+    ),
+    (
+        "branch",
+        "list or swap rewind branches back in (/branch [n])",
+    ),
+    (
+        "undo",
+        "restore files edited on the last turn from .freeloop/backups",
+    ),
+    (
+        "plan",
+        "toggle plan mode — read-only tools only (no writes/shell)",
+    ),
+    (
+        "btw",
+        "ask a side question in a read-only child — answer lands in [sys], chat untouched",
+    ),
+    (
+        "fork",
+        "checkpoint this session as a named fork (/fork [name])",
+    ),
     ("resume", "list sessions or restore one (/resume <n|name>)"),
     ("doctor", "run local environment checks"),
     ("init", "draft AGENTS.md for this project"),
-    ("review", "read-only review of session file changes (one plan-mode turn)"),
+    (
+        "review",
+        "read-only review of session file changes (one plan-mode turn)",
+    ),
 ];
 
 /// `/init` — canned prompt, defined in `crate::commands` so the TUI and
@@ -79,7 +124,12 @@ pub fn slash_command_hint(input: &str, commands: &[SlashDef]) -> Option<String> 
     if !is_slash_input(input) {
         return None;
     }
-    let prefix = input.get(1..).unwrap_or("").split_whitespace().next().unwrap_or("");
+    let prefix = input
+        .get(1..)
+        .unwrap_or("")
+        .split_whitespace()
+        .next()
+        .unwrap_or("");
     let mut parts: Vec<String> = COMMANDS
         .iter()
         .filter(|(name, _)| name.starts_with(prefix))
@@ -89,9 +139,7 @@ pub fn slash_command_hint(input: &str, commands: &[SlashDef]) -> Option<String> 
     parts.extend(
         commands
             .iter()
-            .filter(|c| {
-                c.name.starts_with(prefix) && !COMMANDS.iter().any(|(n, _)| *n == c.name)
-            })
+            .filter(|c| c.name.starts_with(prefix) && !COMMANDS.iter().any(|(n, _)| *n == c.name))
             .map(|c| format!("/{} — {}", c.name, c.description)),
     );
     if parts.is_empty() {
@@ -119,9 +167,7 @@ pub fn tab_complete(input: &str, commands: &[SlashDef]) -> Option<String> {
     names.extend(
         commands
             .iter()
-            .filter(|c| {
-                c.name.starts_with(prefix) && !COMMANDS.iter().any(|(n, _)| *n == c.name)
-            })
+            .filter(|c| c.name.starts_with(prefix) && !COMMANDS.iter().any(|(n, _)| *n == c.name))
             .map(|c| c.name.as_str()),
     );
     if names.len() == 1 {
@@ -238,7 +284,11 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
                     .collect::<Vec<_>>()
                     .join(", ");
                 let more = changed.len().saturating_sub(5);
-                let suffix = if more > 0 { format!(", +{more} more") } else { String::new() };
+                let suffix = if more > 0 {
+                    format!(", +{more} more")
+                } else {
+                    String::new()
+                };
                 text.push_str(&format!(
                     "\nfiles changed: {} ({names}{suffix})",
                     changed.len()
@@ -285,8 +335,7 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
                         ) {
                             Ok(()) => " · saved (restored next launch)",
                             Err(e) => {
-                                agent
-                                    .push_error(format!("could not save model selection: {e:#}"));
+                                agent.push_error(format!("could not save model selection: {e:#}"));
                                 ""
                             }
                         }
@@ -363,19 +412,16 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
                 agent.push_system(theme::list_message(&app.theme));
             } else {
                 match theme::apply(args[0], app) {
-                    Ok(id) => agent.push_system(format!(
-                        "theme set to `{id}` ([tui] in config.toml)"
-                    )),
+                    Ok(id) => {
+                        agent.push_system(format!("theme set to `{id}` ([tui] in config.toml)"))
+                    }
                     Err(e) => agent.push_error(e),
                 }
             }
             SlashAction::Handled
         }
         "copy" => {
-            let code_only = line
-                .split_whitespace()
-                .nth(1)
-                .is_some_and(|a| a == "code");
+            let code_only = line.split_whitespace().nth(1).is_some_and(|a| a == "code");
             let Some(markdown) = agent.last_assistant_text() else {
                 agent.push_system("nothing to copy — no assistant reply yet");
                 return SlashAction::Handled;
@@ -400,7 +446,11 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
             SlashAction::Handled
         }
         "export" => {
-            let rest = line.split_whitespace().skip(1).collect::<Vec<_>>().join(" ");
+            let rest = line
+                .split_whitespace()
+                .skip(1)
+                .collect::<Vec<_>>()
+                .join(" ");
             let rel = if rest.is_empty() {
                 None
             } else {
@@ -410,9 +460,7 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
                 Ok(path) => {
                     agent.push_system(format!(
                         "exported transcript → {}",
-                        path.strip_prefix(app.workdir())
-                            .unwrap_or(&path)
-                            .display()
+                        path.strip_prefix(app.workdir()).unwrap_or(&path).display()
                     ));
                 }
                 Err(e) => agent.push_error(format!("export failed: {e:#}")),
@@ -420,7 +468,11 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
             SlashAction::Handled
         }
         "compact" => {
-            let focus = line.split_whitespace().skip(1).collect::<Vec<_>>().join(" ");
+            let focus = line
+                .split_whitespace()
+                .skip(1)
+                .collect::<Vec<_>>()
+                .join(" ");
             if focus.is_empty() {
                 let n = agent.compact_history(None);
                 if n == 0 {
@@ -437,8 +489,10 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
                 // Immediate background generation (the `/model` fetch
                 // pattern): snapshot the job + client, send off the lock,
                 // apply via `SummaryReady`.
-                let request =
-                    crate::agent::summary_chat_request(agent.client.model(), &agent.summary_job(Some(focus)));
+                let request = crate::agent::summary_chat_request(
+                    agent.client.model(),
+                    &agent.summary_job(Some(focus)),
+                );
                 let client = agent.client.clone();
                 rt.spawn(async move {
                     let mut on_apply = |_: crate::provider::StreamApply| {};
@@ -501,8 +555,7 @@ Deny lists and [[policy]] rules still apply."
                     if branches.is_empty() {
                         agent.push_system("no branches — /rewind keeps dropped tails here");
                     } else {
-                        let mut out =
-                            String::from("branches (tails detached by /rewind):");
+                        let mut out = String::from("branches (tails detached by /rewind):");
                         for (i, b) in branches.iter().enumerate() {
                             let turns = b
                                 .api_tail
@@ -513,9 +566,18 @@ Deny lists and [[policy]] rules still apply."
                                 .api_tail
                                 .iter()
                                 .find_map(|m| m.text_content())
-                                .map(|t| crate::tools::shell::escape_controls(&t.chars().take(60).collect::<String>()))
+                                .map(|t| {
+                                    crate::tools::shell::escape_controls(
+                                        &t.chars().take(60).collect::<String>(),
+                                    )
+                                })
                                 .unwrap_or_default();
-                            out.push_str(&format!("\n  {}. {} turn(s) — {}", i + 1, turns, preview));
+                            out.push_str(&format!(
+                                "\n  {}. {} turn(s) — {}",
+                                i + 1,
+                                turns,
+                                preview
+                            ));
                         }
                         out.push_str("\n/branch <n> swaps the current tail in for that branch");
                         agent.push_system(out);
@@ -551,7 +613,11 @@ Deny lists and [[policy]] rules still apply."
             SlashAction::Handled
         }
         "btw" => {
-            let question: String = line.split_whitespace().skip(1).collect::<Vec<_>>().join(" ");
+            let question: String = line
+                .split_whitespace()
+                .skip(1)
+                .collect::<Vec<_>>()
+                .join(" ");
             if question.is_empty() {
                 agent.push_system(
                     "usage: /btw <question> — ask a read-only side question; the answer lands here and the main conversation is untouched",
@@ -569,7 +635,9 @@ Deny lists and [[policy]] rules still apply."
             match session::fork(agent, app.workdir(), name) {
                 Ok(file) => {
                     let slug = file.trim_end_matches(".json");
-                    agent.push_system(format!("session forked → {slug} (/resume {slug} to restore)"));
+                    agent.push_system(format!(
+                        "session forked → {slug} (/resume {slug} to restore)"
+                    ));
                 }
                 Err(e) => agent.push_error(format!("fork failed: {e:#}")),
             }
@@ -598,21 +666,32 @@ Deny lists and [[policy]] rules still apply."
                         })
                         .collect::<Vec<_>>()
                         .join("\n");
-                    agent.push_system(format!("sessions (* = this workdir):\n{rows}\nresume with /resume <n>"));
+                    agent.push_system(format!(
+                        "sessions (* = this workdir):\n{rows}\nresume with /resume <n>"
+                    ));
                 }
                 return SlashAction::Handled;
             }
             // `/resume <n>` picks by list number; `/resume <name>` matches the
             // exact or fork-suffixed filename.
-            let file_name = arg.parse::<usize>().ok().and_then(|n| {
-                metas.get(n.wrapping_sub(1)).filter(|_| n >= 1).map(|m| m.file_name.clone())
-            }).or_else(|| {
-                let exact = format!("{arg}.json");
-                metas
-                    .iter()
-                    .find(|m| m.file_name == exact || m.file_name.ends_with(&format!("-{exact}")))
-                    .map(|m| m.file_name.clone())
-            });
+            let file_name = arg
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| {
+                    metas
+                        .get(n.wrapping_sub(1))
+                        .filter(|_| n >= 1)
+                        .map(|m| m.file_name.clone())
+                })
+                .or_else(|| {
+                    let exact = format!("{arg}.json");
+                    metas
+                        .iter()
+                        .find(|m| {
+                            m.file_name == exact || m.file_name.ends_with(&format!("-{exact}"))
+                        })
+                        .map(|m| m.file_name.clone())
+                });
             let Some(file_name) = file_name else {
                 agent.push_system(format!("no session matching {arg} — see /resume"));
                 return SlashAction::Handled;
@@ -741,7 +820,11 @@ Deny lists and [[policy]] rules still apply."
             // file added this session works without /reload.
             app.commands = crate::commands::load(app.workdir());
             if let Some(def) = app.commands.iter().find(|c| c.name == other) {
-                let args = line.split_whitespace().skip(1).collect::<Vec<_>>().join(" ");
+                let args = line
+                    .split_whitespace()
+                    .skip(1)
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 return SlashAction::Prompt(crate::commands::expand(def, &args));
             }
             agent.push_system(format!(
@@ -751,7 +834,6 @@ Deny lists and [[policy]] rules still apply."
         }
     }
 }
-
 
 /// `/memory` — project store by default, `--global` for the user-wide store.
 /// Returns `(reply, mutated)`; mutations rebuild the system prompt so the next
@@ -767,12 +849,15 @@ fn memory_cmd_for(args: &str, workdir: &Path, home: &Path) -> Result<(String, bo
 /// Keep `agent.heal` in sync with the (possibly project-overlaid) `[shell]` config.
 /// Target of `/model` — everything needed to rebuild the primary client.
 fn sync_heal(agent: &mut Agent, app: &App) {
-    agent.set_heal(app.config.test_command.clone().map(|command| {
-        crate::agent::HealSetting {
-            command,
-            max_steps: app.config.heal_steps,
-        }
-    }));
+    agent.set_heal(
+        app.config
+            .test_command
+            .clone()
+            .map(|command| crate::agent::HealSetting {
+                command,
+                max_steps: app.config.heal_steps,
+            }),
+    );
 }
 
 /// `/cd` target: `~`, `~/x`, absolute, or relative to the current workdir. Must be a directory.
@@ -860,16 +945,12 @@ mod tests {
         std::fs::write(cmd_dir.join("audit.md"), "Audit the diff.").unwrap();
 
         let mut app = App::new(AppConfig {
-                                   model: "m".into(),
-                                   workdir: dir.clone(),
-                                   ..AppConfig::test()
-                               });
+            model: "m".into(),
+            workdir: dir.clone(),
+            ..AppConfig::test()
+        });
         let client = LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into());
-        let mut agent = Agent::new(
-            client,
-            Arc::from(dir.as_path()),
-            ShellPolicy::default(),
-        );
+        let mut agent = Agent::new(client, Arc::from(dir.as_path()), ShellPolicy::default());
 
         let action = run_slash("/audit src/lib.rs", &mut agent, &mut app);
         let _ = std::fs::remove_dir_all(&dir);
@@ -952,10 +1033,7 @@ mod tests {
                 crate::config::Provider::Glm,
                 Ok(vec!["glm-4.6".into(), "glm-5.3".into()]),
             ),
-            (
-                crate::config::Provider::Kimi,
-                Ok(vec!["m".into()]),
-            ),
+            (crate::config::Provider::Kimi, Ok(vec!["m".into()])),
             (
                 crate::config::Provider::Minimax,
                 Err("no key — set MINIMAX_API_KEY".into()),
@@ -1005,15 +1083,15 @@ mod tests {
         use crate::tui::App;
 
         pub(super) fn build(tag: &str) -> (PathBuf, App, Agent) {
-            let dir = std::env::temp_dir()
-                .join(format!("freeloop-slash-{tag}-{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("freeloop-slash-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let app = App::new(AppConfig {
-                                   model: "m".into(),
-                                   workdir: dir.clone(),
-                                   ..AppConfig::test()
-                               });
+                model: "m".into(),
+                workdir: dir.clone(),
+                ..AppConfig::test()
+            });
             let agent = Agent::new(
                 LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into()),
                 Arc::from(dir.as_path()),
@@ -1109,13 +1187,11 @@ mod tests {
             agent
                 .api_history
                 .push(crate::chat::ApiMessage::user(format!("u{i}")));
-            agent
-                .api_history
-                .push(crate::chat::ApiMessage::tool_result(
-                    format!("t{i}"),
-                    "read_file",
-                    "b",
-                ));
+            agent.api_history.push(crate::chat::ApiMessage::tool_result(
+                format!("t{i}"),
+                "read_file",
+                "b",
+            ));
         }
         for i in 0..3 {
             agent.push_ui_message(crate::chat::UiMessage::with_role(
@@ -1194,10 +1270,7 @@ mod tests {
         let sub = dir.join("sub");
         std::fs::create_dir_all(&sub).unwrap();
         run_slash(&format!("/cd {}", sub.display()), &mut agent, &mut app);
-        assert_eq!(
-            app.config.workdir,
-            sub.canonicalize().unwrap()
-        );
+        assert_eq!(app.config.workdir, sub.canonicalize().unwrap());
         assert!(last_ui_content(&agent).contains("cwd →"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1274,7 +1347,10 @@ mod tests {
         run_slash("/clear", &mut agent, &mut app);
         let ui = agent.ui_messages();
         assert!(ui.iter().all(|m| m.role == crate::chat::UiRole::System));
-        assert!(ui.iter().any(|m| m.content.contains("Conversation cleared")));
+        assert!(
+            ui.iter()
+                .any(|m| m.content.contains("Conversation cleared"))
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1287,9 +1363,11 @@ mod tests {
         assert!(last_ui_content(&agent).contains("nothing to compact"));
 
         for i in 0..8 {
-            agent
-                .api_history
-                .push(ApiMessage::tool_result(format!("id{i}"), "read_file", "x".repeat(400)));
+            agent.api_history.push(ApiMessage::tool_result(
+                format!("id{i}"),
+                "read_file",
+                "x".repeat(400),
+            ));
         }
         run_slash("/compact", &mut agent, &mut app);
         assert!(last_ui_content(&agent).contains("compacted"));
@@ -1359,7 +1437,10 @@ mod tests {
     #[test]
     fn btw_bare_shows_usage() {
         let (_dir, mut app, mut agent) = fixture::build("btw-usage");
-        assert_eq!(run_slash("/btw", &mut agent, &mut app), SlashAction::Handled);
+        assert_eq!(
+            run_slash("/btw", &mut agent, &mut app),
+            SlashAction::Handled
+        );
         assert!(
             last_ui_content(&agent).contains("usage: /btw"),
             "{}",
@@ -1462,7 +1543,11 @@ mod tests {
 
         let (dir, mut app, mut agent) = fixture::build("undo2");
         std::fs::create_dir_all(dir.join(".freeloop/backups")).unwrap();
-        std::fs::write(dir.join(".freeloop/backups/a.rs.1700000000.bak"), "old body").unwrap();
+        std::fs::write(
+            dir.join(".freeloop/backups/a.rs.1700000000.bak"),
+            "old body",
+        )
+        .unwrap();
         std::fs::write(dir.join("a.rs"), "new body").unwrap();
         agent.push_ui_message(UiMessage::with_role(crate::chat::UiRole::User, "go"));
         agent.push_ui_message(UiMessage::tool_result(
@@ -1567,7 +1652,8 @@ mod tests {
 
     #[test]
     fn memory_add_list_search_delete_in_temp_stores() {
-        let base = std::env::temp_dir().join(format!("freeloop-slash-memory-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("freeloop-slash-memory-{}", std::process::id()));
         let work = base.join("work");
         let home = base.join("home");
         let _ = std::fs::remove_dir_all(&base);
@@ -1577,7 +1663,8 @@ mod tests {
         let (added, mutated) = memory_cmd_for("add prefer small diffs", &work, &home).unwrap();
         assert!(mutated);
         assert!(added.contains("memory added (project)"), "{added}");
-        let (_, mutated) = memory_cmd_for("add --global use concise answers", &work, &home).unwrap();
+        let (_, mutated) =
+            memory_cmd_for("add --global use concise answers", &work, &home).unwrap();
         assert!(mutated);
 
         let (list, _) = memory_cmd_for("list", &work, &home).unwrap();
@@ -1590,11 +1677,14 @@ mod tests {
         assert!(found.contains("use concise answers"), "{found}");
         assert!(!found.contains("prefer small diffs"), "{found}");
 
-        let id = crate::memory::MemoryStore::project(&work).unwrap().entries()[0].id.clone();
+        let id = crate::memory::MemoryStore::project(&work)
+            .unwrap()
+            .entries()[0]
+            .id
+            .clone();
         let (deleted, mutated) = memory_cmd_for(&format!("delete {id}"), &work, &home).unwrap();
         assert!(mutated);
         assert!(deleted.contains("deleted (project)"), "{deleted}");
         let _ = std::fs::remove_dir_all(&base);
     }
-
 }

@@ -158,10 +158,7 @@ mod tests {
         // `/anthropic` suffix rewrites to the paas path.
         let p = anthropic_base_to_profile("https://api.z.ai/api/anthropic", "tok");
         assert_eq!(p.provider, Some(Provider::Glm));
-        assert_eq!(
-            p.base_url.as_deref(),
-            Some("https://api.z.ai/api/paas/v4")
-        );
+        assert_eq!(p.base_url.as_deref(), Some("https://api.z.ai/api/paas/v4"));
     }
 
     #[test]

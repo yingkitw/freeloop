@@ -4,12 +4,12 @@ use std::io::Stdout;
 use std::process::Command;
 use std::sync::Arc;
 
+use crate::tui::{MOUSE_OFF, MOUSE_ON};
 use anyhow::{Context, Result};
 use crossterm::ExecutableCommand;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
-use crate::tui::{MOUSE_OFF, MOUSE_ON};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
@@ -25,9 +25,9 @@ pub fn compose_into_input(
     let editor = std::env::var("EDITOR").unwrap_or_default();
     let editor = editor.trim();
     if editor.is_empty() {
-        agent.blocking_lock().push_system(
-            "set $EDITOR to use /editor (e.g. vim, nano, \"code --wait\")",
-        );
+        agent
+            .blocking_lock()
+            .push_system("set $EDITOR to use /editor (e.g. vim, nano, \"code --wait\")");
         return Ok(());
     }
     disable_raw_mode()?;
@@ -54,11 +54,8 @@ pub fn compose_into_input(
 fn run_editor_on_tempfile(editor: &str) -> Result<String> {
     static PROMPT_FILE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = PROMPT_FILE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "freeloop-prompt-{}-{}.md",
-        std::process::id(),
-        seq
-    ));
+    let path =
+        std::env::temp_dir().join(format!("freeloop-prompt-{}-{}.md", std::process::id(), seq));
     std::fs::write(&path, "").with_context(|| format!("write {}", path.display()))?;
 
     let mut parts = editor.split_whitespace();

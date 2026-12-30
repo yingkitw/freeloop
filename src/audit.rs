@@ -55,7 +55,12 @@ mod tests {
     fn writes_jsonl_record() {
         let dir = std::env::temp_dir().join(format!("freeloop-audit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        log_shell(&dir, "rm -rf target", "denied", "error: user denied shell command");
+        log_shell(
+            &dir,
+            "rm -rf target",
+            "denied",
+            "error: user denied shell command",
+        );
         let text = std::fs::read_to_string(dir.join(".freeloop/audit.log")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         let v: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
@@ -67,7 +72,12 @@ mod tests {
     fn redacts_secrets_in_command() {
         let dir = std::env::temp_dir().join(format!("freeloop-audit2-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        log_shell(&dir, "export API_KEY=sk-abcdefghijklmnopqrstuvwx", "auto", "exit=0");
+        log_shell(
+            &dir,
+            "export API_KEY=sk-abcdefghijklmnopqrstuvwx",
+            "auto",
+            "exit=0",
+        );
         let text = std::fs::read_to_string(dir.join(".freeloop/audit.log")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(text.contains("[REDACTED:"));

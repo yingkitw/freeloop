@@ -55,18 +55,14 @@ impl V2State {
     }
 
     /// `session/resume`: restore the workdir's saved session under the client id.
-    async fn resume(
-        &self,
-        request: &schema::ResumeSessionRequest,
-    ) -> Result<Vec<UiMessage>> {
+    async fn resume(&self, request: &schema::ResumeSessionRequest) -> Result<Vec<UiMessage>> {
         let cwd = workdir_from_cwd(&request.cwd);
-        let Some(saved) = crate::session::load(&cwd).map_err(|e| {
-            Error::internal_error().data(format!("{e:#}"))
-        })? else {
-            return Err(Error::internal_error().data(format!(
-                "no saved session for {}",
-                cwd.display()
-            )));
+        let Some(saved) = crate::session::load(&cwd)
+            .map_err(|e| Error::internal_error().data(format!("{e:#}")))?
+        else {
+            return Err(
+                Error::internal_error().data(format!("no saved session for {}", cwd.display()))
+            );
         };
         let ui = saved.ui_history.clone();
         let mut agent = make_agent(&self.defaults, cwd.clone())
@@ -122,18 +118,20 @@ fn advertise_commands(
             schema::AvailableCommand::Command(schema::Command::new(d.name, desc))
         })
         .collect();
-    commands.extend(builtins::BUILTINS.iter().map(|b| {
-        schema::AvailableCommand::Command(schema::Command::new(b.name, b.description))
-    }));
+    commands.extend(
+        builtins::BUILTINS.iter().map(|b| {
+            schema::AvailableCommand::Command(schema::Command::new(b.name, b.description))
+        }),
+    );
     if commands.is_empty() {
         return Ok(());
     }
     send_update(
         connection,
         session_id,
-        schema::SessionUpdate::AvailableCommandsUpdate(
-            schema::AvailableCommandsUpdate::new(commands),
-        ),
+        schema::SessionUpdate::AvailableCommandsUpdate(schema::AvailableCommandsUpdate::new(
+            commands,
+        )),
     )
 }
 
@@ -141,8 +139,7 @@ fn advertise_commands(
 fn replay_v2_update(m: &UiMessage, seq: &mut u64) -> Option<schema::SessionUpdate> {
     *seq += 1;
     let id = schema::MessageId::new(format!("replay-{seq}"));
-    let chunk =
-        schema::ContentChunk::new(m.content.clone().into(), id);
+    let chunk = schema::ContentChunk::new(m.content.clone().into(), id);
     match m.role {
         UiRole::User => Some(schema::SessionUpdate::UserMessageChunk(chunk)),
         UiRole::Assistant => Some(schema::SessionUpdate::AgentMessageChunk(chunk)),
@@ -220,7 +217,10 @@ fn v2_diff_description(previews: &[crate::tools::WritePreview]) -> Option<String
         return None;
     }
     if included < total_with_diff {
-        out.push_str(&format!("… {} more file(s) not shown\n", total_with_diff - included));
+        out.push_str(&format!(
+            "… {} more file(s) not shown\n",
+            total_with_diff - included
+        ));
     }
     Some(out)
 }
@@ -240,9 +240,21 @@ async fn ask_permission_v2(
         session_id.clone(),
         title,
         vec![
-            schema::PermissionOption::new("allow", "Allow once", schema::PermissionOptionKind::AllowOnce),
-            schema::PermissionOption::new("always", "Always allow", schema::PermissionOptionKind::AllowAlways),
-            schema::PermissionOption::new("reject", "Reject", schema::PermissionOptionKind::RejectOnce),
+            schema::PermissionOption::new(
+                "allow",
+                "Allow once",
+                schema::PermissionOptionKind::AllowOnce,
+            ),
+            schema::PermissionOption::new(
+                "always",
+                "Always allow",
+                schema::PermissionOptionKind::AllowAlways,
+            ),
+            schema::PermissionOption::new(
+                "reject",
+                "Reject",
+                schema::PermissionOptionKind::RejectOnce,
+            ),
         ],
     );
     if let Some(desc) = v2_diff_description(previews) {
@@ -462,9 +474,9 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                         .collect::<Vec<_>>()
                         .join("\n");
                     if prompt.is_empty() {
-                        return responder.respond_with_error(Error::invalid_params().data(
-                            "prompt must include text content",
-                        ));
+                        return responder.respond_with_error(
+                            Error::invalid_params().data("prompt must include text content"),
+                        );
                     }
 
                     let session_id = request.session_id.clone();
@@ -584,8 +596,7 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                             if review_turn {
                                 agent.lock().await.arm_read_only_turn();
                             }
-                            let (cancel_tx, cancel_rx) =
-                                tokio::sync::watch::channel(false);
+                            let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
                             {
                                 let sessions = state.sessions.lock().await;
                                 if let Some(s) = sessions.get(&session_id) {
@@ -605,7 +616,11 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                                 let sid = session_id.clone();
                                 let cancel = cancel_rx.clone();
                                 Some(tokio::spawn(answer_asks_v2(
-                                    ask_rx, conn, sid, cancel, elicitation,
+                                    ask_rx,
+                                    conn,
+                                    sid,
+                                    cancel,
+                                    elicitation,
                                 )))
                             };
                             let ask_tx = Some(ask_tx);
@@ -643,27 +658,29 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                                                 crate::acp::engine::truncate(arguments, 96)
                                             );
                                             {
-                                                let mut update =
-                                                    schema::ToolCallUpdate::new(format!(
-                                                        "freeloop-tool-{tool_index}"
-                                                    ))
-                                                    .name(name)
-                                                    .title(title)
-                                                    .status(schema::ToolCallStatus::InProgress)
-                                                    .kind(tool_kind_v2(name));
-                                                if let Some(args) = crate::acp::engine::parse_tool_arguments(arguments) {
+                                                let mut update = schema::ToolCallUpdate::new(
+                                                    format!("freeloop-tool-{tool_index}"),
+                                                )
+                                                .name(name)
+                                                .title(title)
+                                                .status(schema::ToolCallStatus::InProgress)
+                                                .kind(tool_kind_v2(name));
+                                                if let Some(args) =
+                                                    crate::acp::engine::parse_tool_arguments(
+                                                        arguments,
+                                                    )
+                                                {
                                                     update = update.raw_input(args);
                                                 }
                                                 schema::SessionUpdate::ToolCallUpdate(update)
                                             }
                                         }
                                         ObserveEvent::ToolEnd { body } => {
-                                            let status =
-                                                if body.starts_with("error") {
-                                                    schema::ToolCallStatus::Failed
-                                                } else {
-                                                    schema::ToolCallStatus::Completed
-                                                };
+                                            let status = if body.starts_with("error") {
+                                                schema::ToolCallStatus::Failed
+                                            } else {
+                                                schema::ToolCallStatus::Completed
+                                            };
                                             schema::SessionUpdate::ToolCallUpdate(
                                                 schema::ToolCallUpdate::new(format!(
                                                     "freeloop-tool-{tool_index}"
@@ -786,9 +803,10 @@ pub async fn serve(cfg: AppConfig) -> Result<()> {
                 async move |notification: schema::CancelSessionNotification, _cx| {
                     let sessions = state.sessions.lock().await;
                     if let Some(s) = sessions.get(&notification.session_id)
-                        && let Some(tx) = s.cancel_tx.lock().await.as_ref() {
-                            let _ = tx.send(true);
-                        }
+                        && let Some(tx) = s.cancel_tx.lock().await.as_ref()
+                    {
+                        let _ = tx.send(true);
+                    }
                     Ok(())
                 }
             },

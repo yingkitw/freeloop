@@ -80,10 +80,7 @@ async fn esc_at_approval_stops_the_turn() {
         sse_text("kept going"),
     ]);
 
-    let dir = std::env::temp_dir().join(format!(
-        "freeloop-approval-esc-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("freeloop-approval-esc-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let client = LlmClient::new(base, "k".into(), "m".into());
     let agent = Arc::new(tokio::sync::Mutex::new(Agent::new(

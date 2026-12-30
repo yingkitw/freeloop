@@ -71,7 +71,11 @@ impl AcpProtocol {
     }
 
     fn possible_values() -> &'static str {
-        if cfg!(feature = "acp-v2") { "v1, v2" } else { "v1" }
+        if cfg!(feature = "acp-v2") {
+            "v1, v2"
+        } else {
+            "v1"
+        }
     }
 }
 
@@ -88,13 +92,9 @@ pub enum Command {
     /// Interactive terminal UI (default)
     Tui,
     /// Agent Client Protocol server on stdio (for Zed, JetBrains, etc.)
-    Acp {
-        protocol: AcpProtocol,
-    },
+    Acp { protocol: AcpProtocol },
     /// Copy settings from OpenCode into the freeloop config directory
-    Import {
-        source: ImportSource,
-    },
+    Import { source: ImportSource },
     /// Scan this machine for agent configs and import the best match
     Migrate {
         dry_run: bool,
@@ -198,12 +198,15 @@ struct Flags {
     auto_migrate: bool,
 }
 
-
 impl Cli {
     pub fn parse() -> Self {
         let bin = std::env::args_os()
             .next()
-            .and_then(|a| Path::new(&a).file_name().map(|f| f.to_string_lossy().into_owned()))
+            .and_then(|a| {
+                Path::new(&a)
+                    .file_name()
+                    .map(|f| f.to_string_lossy().into_owned())
+            })
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "freeloop".to_string());
         let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -381,10 +384,11 @@ mod tests {
         .unwrap();
         match cli.command {
             Some(Command::Import {
-                source: ImportSource::Opencode {
-                    config: Some(config_path),
-                    project: Some(project_path),
-                },
+                source:
+                    ImportSource::Opencode {
+                        config: Some(config_path),
+                        project: Some(project_path),
+                    },
             }) => {
                 assert_eq!(config_path.as_os_str().as_bytes(), config);
                 assert_eq!(project_path.as_os_str().as_bytes(), project);
@@ -413,12 +417,17 @@ mod tests {
         assert!(matches!(ok(&["run"]).command, Some(Command::Tui)));
         assert!(matches!(
             ok(&["doctor", "--dry-run"]).command,
-            Some(Command::Migrate {
-                dry_run: true,
-                ..
-            })
+            Some(Command::Migrate { dry_run: true, .. })
         ));
-        match ok(&["import", "opencode", "--config", "c.json", "--project=p.json"]).command {
+        match ok(&[
+            "import",
+            "opencode",
+            "--config",
+            "c.json",
+            "--project=p.json",
+        ])
+        .command
+        {
             Some(Command::Import {
                 source: ImportSource::Opencode { config, project },
             }) => {
@@ -585,7 +594,10 @@ mod tests {
             &["exec", "-p", "x", "--auto-migrate"],
             &["unexpected argument '--auto-migrate' found"],
         );
-        stderr_contains(&["exec", "-p", "x", "-V"], &["unexpected argument '-V' found"]);
+        stderr_contains(
+            &["exec", "-p", "x", "-V"],
+            &["unexpected argument '-V' found"],
+        );
         stderr_contains(&["-x"], &["unexpected argument '-x' found"]);
         stderr_contains(
             &["--provider", "nope"],
@@ -634,21 +646,54 @@ mod tests {
             other => panic!("{args:?}: expected help, got {other:?}"),
         };
         assert!(stdout(&["exec", "--help", "-p"]).contains("Usage: freeloop exec"));
-        assert!(stdout(&["exec", "-p", "x", "--json", "--jsonl", "--help"]).contains("Usage: freeloop exec"));
-        assert!(stdout(&["exec", "--help", "--model", "a", "--model", "b"]).contains("Usage: freeloop exec"));
-        assert!(stdout(&["import", "--help"]).contains("Usage: freeloop import [OPTIONS] <COMMAND>"));
+        assert!(
+            stdout(&["exec", "-p", "x", "--json", "--jsonl", "--help"])
+                .contains("Usage: freeloop exec")
+        );
+        assert!(
+            stdout(&["exec", "--help", "--model", "a", "--model", "b"])
+                .contains("Usage: freeloop exec")
+        );
+        assert!(
+            stdout(&["import", "--help"]).contains("Usage: freeloop import [OPTIONS] <COMMAND>")
+        );
         assert!(stdout(&["-h", "exec"]).starts_with(ABOUT));
         // Token errors before `--help` win; end-of-parse checks never run.
         for (args, needle) in [
-            (vec!["exec", "-p", "x", "--foo", "--help"], "unexpected argument '--foo' found"),
-            (vec!["exec", "-p", "x", "extra", "--help"], "unexpected argument 'extra' found"),
-            (vec!["tui", "extra", "--help"], "unexpected argument 'extra' found"),
-            (vec!["add", "a", "b", "--help"], "unexpected argument 'b' found"),
-            (vec!["exec", "--model", "a", "--model", "b", "--help"], "cannot be used multiple times"),
-            (vec!["exec", "-p", "--help"], "a value is required for '-p <PROMPT>'"),
-            (vec!["exec", "--model", "--help"], "a value is required for '--model <MODEL>'"),
+            (
+                vec!["exec", "-p", "x", "--foo", "--help"],
+                "unexpected argument '--foo' found",
+            ),
+            (
+                vec!["exec", "-p", "x", "extra", "--help"],
+                "unexpected argument 'extra' found",
+            ),
+            (
+                vec!["tui", "extra", "--help"],
+                "unexpected argument 'extra' found",
+            ),
+            (
+                vec!["add", "a", "b", "--help"],
+                "unexpected argument 'b' found",
+            ),
+            (
+                vec!["exec", "--model", "a", "--model", "b", "--help"],
+                "cannot be used multiple times",
+            ),
+            (
+                vec!["exec", "-p", "--help"],
+                "a value is required for '-p <PROMPT>'",
+            ),
+            (
+                vec!["exec", "--model", "--help"],
+                "a value is required for '--model <MODEL>'",
+            ),
         ] {
-            assert!(stderr_of(&args).contains(needle), "{args:?}:\n{}", stderr_of(&args));
+            assert!(
+                stderr_of(&args).contains(needle),
+                "{args:?}:\n{}",
+                stderr_of(&args)
+            );
         }
     }
 
@@ -663,16 +708,27 @@ mod tests {
             "error: unexpected value 'x' for '--help' found; no more were expected\n\nUsage: freeloop exec -p <PROMPT> --help\n\nFor more information, try '--help'.\n"
         );
         for (args, usage) in [
-            (vec!["add", "--help=x"], "Usage: freeloop add --help <SOURCE>"),
-            (vec!["import", "--help=x"], "Usage: freeloop import --help <COMMAND>"),
+            (
+                vec!["add", "--help=x"],
+                "Usage: freeloop add --help <SOURCE>",
+            ),
+            (
+                vec!["import", "--help=x"],
+                "Usage: freeloop import --help <COMMAND>",
+            ),
             (
                 vec!["import", "opencode", "--help=x"],
                 "Usage: freeloop import opencode --help",
             ),
-            (vec!["migrate", "--help=x"], "Usage: freeloop migrate --help"),
+            (
+                vec!["migrate", "--help=x"],
+                "Usage: freeloop migrate --help",
+            ),
         ] {
             assert!(
-                stderr_of(&args).contains(&format!("unexpected value 'x' for '--help' found; no more were expected\n\n{usage}\n")),
+                stderr_of(&args).contains(&format!(
+                    "unexpected value 'x' for '--help' found; no more were expected\n\n{usage}\n"
+                )),
                 "{args:?}:\n{}",
                 stderr_of(&args)
             );
@@ -683,20 +739,55 @@ mod tests {
         );
         // A short flag ignores what follows it.
         assert!(matches!(parse(&["-h=x"]).unwrap_err(), CliExit::Stdout(_)));
-        assert_eq!(parse(&["-V=x"]).unwrap_err(), CliExit::Stdout(VERSION.into()));
+        assert_eq!(
+            parse(&["-V=x"]).unwrap_err(),
+            CliExit::Stdout(VERSION.into())
+        );
     }
 
     #[test]
     fn every_non_repeatable_flag_may_appear_once() {
         for (args, spec, usage) in [
-            (vec!["--model", "a", "--model", "b"], "--model <MODEL>", "Usage: freeloop [OPTIONS] [COMMAND]"),
-            (vec!["--workdir", "a", "--workdir", "b"], "--workdir <WORKDIR>", "Usage: freeloop [OPTIONS] [COMMAND]"),
-            (vec!["--read-only", "--trust", "--read-only"], "--read-only", "Usage: freeloop [OPTIONS] [COMMAND]"),
-            (vec!["--auto-migrate", "--auto-migrate"], "--auto-migrate", "Usage: freeloop [OPTIONS] [COMMAND]"),
-            (vec!["exec", "-p", "x", "-p", "y"], "-p <PROMPT>", "Usage: freeloop exec [OPTIONS] -p <PROMPT>"),
-            (vec!["exec", "-p", "x", "--json", "--json"], "--json", "Usage: freeloop exec [OPTIONS] -p <PROMPT>"),
-            (vec!["migrate", "--dry-run", "--dry-run"], "--dry-run", "Usage: freeloop migrate [OPTIONS]"),
-            (vec!["acp", "--protocol", "v1", "--protocol", "v1"], "--protocol <PROTOCOL>", "Usage: freeloop acp [OPTIONS]"),
+            (
+                vec!["--model", "a", "--model", "b"],
+                "--model <MODEL>",
+                "Usage: freeloop [OPTIONS] [COMMAND]",
+            ),
+            (
+                vec!["--workdir", "a", "--workdir", "b"],
+                "--workdir <WORKDIR>",
+                "Usage: freeloop [OPTIONS] [COMMAND]",
+            ),
+            (
+                vec!["--read-only", "--trust", "--read-only"],
+                "--read-only",
+                "Usage: freeloop [OPTIONS] [COMMAND]",
+            ),
+            (
+                vec!["--auto-migrate", "--auto-migrate"],
+                "--auto-migrate",
+                "Usage: freeloop [OPTIONS] [COMMAND]",
+            ),
+            (
+                vec!["exec", "-p", "x", "-p", "y"],
+                "-p <PROMPT>",
+                "Usage: freeloop exec [OPTIONS] -p <PROMPT>",
+            ),
+            (
+                vec!["exec", "-p", "x", "--json", "--json"],
+                "--json",
+                "Usage: freeloop exec [OPTIONS] -p <PROMPT>",
+            ),
+            (
+                vec!["migrate", "--dry-run", "--dry-run"],
+                "--dry-run",
+                "Usage: freeloop migrate [OPTIONS]",
+            ),
+            (
+                vec!["acp", "--protocol", "v1", "--protocol", "v1"],
+                "--protocol <PROTOCOL>",
+                "Usage: freeloop acp [OPTIONS]",
+            ),
             (
                 vec!["import", "opencode", "--config", "a", "--config", "b"],
                 "--config <CONFIG>",
@@ -716,9 +807,15 @@ mod tests {
     #[test]
     fn combined_shorts_resolve_by_the_first_one() {
         for args in [vec!["-hV"], vec!["exec", "-p", "x", "-hV"]] {
-            assert!(matches!(parse(&args).unwrap_err(), CliExit::Stdout(_)), "{args:?}");
+            assert!(
+                matches!(parse(&args).unwrap_err(), CliExit::Stdout(_)),
+                "{args:?}"
+            );
         }
-        assert_eq!(parse(&["-Vh"]).unwrap_err(), CliExit::Stdout(VERSION.into()));
+        assert_eq!(
+            parse(&["-Vh"]).unwrap_err(),
+            CliExit::Stdout(VERSION.into())
+        );
     }
 
     #[test]
@@ -746,7 +843,9 @@ mod tests {
         ] {
             assert_eq!(
                 stderr_of(&args),
-                format!("error: a value is required for '{spec}' but none was supplied\n\n{HINT}\n"),
+                format!(
+                    "error: a value is required for '{spec}' but none was supplied\n\n{HINT}\n"
+                ),
                 "{args:?}"
             );
         }
@@ -772,15 +871,24 @@ mod tests {
                         "\n  -V, --version\n",
                         GLOBAL_OPTIONS,
                     ] {
-                        assert!(text.contains(needle), "top help missing {needle:?}:\n{text}");
+                        assert!(
+                            text.contains(needle),
+                            "top help missing {needle:?}:\n{text}"
+                        );
                     }
                 }
                 other => panic!("{args:?}: {other:?}"),
             }
         }
         for (args, usage) in [
-            (vec!["exec", "--help"], "Usage: freeloop exec [OPTIONS] -p <PROMPT>"),
-            (vec!["help", "exec"], "Usage: freeloop exec [OPTIONS] -p <PROMPT>"),
+            (
+                vec!["exec", "--help"],
+                "Usage: freeloop exec [OPTIONS] -p <PROMPT>",
+            ),
+            (
+                vec!["help", "exec"],
+                "Usage: freeloop exec [OPTIONS] -p <PROMPT>",
+            ),
             (
                 vec!["exec", "-p", "x", "-h"],
                 "Usage: freeloop exec [OPTIONS] -p <PROMPT>",
@@ -802,9 +910,18 @@ mod tests {
                 "Usage: freeloop import opencode [OPTIONS]",
             ),
             (vec!["acp", "--help"], "Usage: freeloop acp [OPTIONS]"),
-            (vec!["migrate", "--help"], "Usage: freeloop migrate [OPTIONS]"),
-            (vec!["doctor", "--help"], "Usage: freeloop migrate [OPTIONS]"),
-            (vec!["add", "--help"], "Usage: freeloop add [OPTIONS] <SOURCE>"),
+            (
+                vec!["migrate", "--help"],
+                "Usage: freeloop migrate [OPTIONS]",
+            ),
+            (
+                vec!["doctor", "--help"],
+                "Usage: freeloop migrate [OPTIONS]",
+            ),
+            (
+                vec!["add", "--help"],
+                "Usage: freeloop add [OPTIONS] <SOURCE>",
+            ),
             (vec!["tui", "--help"], "Usage: freeloop tui [OPTIONS]"),
             (vec!["run", "--help"], "Usage: freeloop tui [OPTIONS]"),
         ] {

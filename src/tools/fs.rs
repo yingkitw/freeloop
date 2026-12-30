@@ -35,13 +35,16 @@ pub struct ListDirArgs {
     pub path: Option<String>,
 }
 
-pub fn read_file(workdir: &Path, args: ReadFileArgs, roots: &[std::path::PathBuf]) -> Result<String> {
+pub fn read_file(
+    workdir: &Path,
+    args: ReadFileArgs,
+    roots: &[std::path::PathBuf],
+) -> Result<String> {
     let path = crate::config::validate_read_path(workdir, roots, Path::new(&args.path))?;
     let max = args.max_bytes.unwrap_or(65_536).min(512_000);
     // Bound the read at the source: the model picks the path, so `fs::read`
     // of a multi-GB file would OOM before the output cap ever applies.
-    let file =
-        std::fs::File::open(&path).with_context(|| format!("read {}", path.display()))?;
+    let file = std::fs::File::open(&path).with_context(|| format!("read {}", path.display()))?;
     let size = file.metadata().map(|m| m.len()).unwrap_or(0);
     let mut data = Vec::new();
     use std::io::Read;
@@ -50,7 +53,9 @@ pub fn read_file(workdir: &Path, args: ReadFileArgs, roots: &[std::path::PathBuf
         .with_context(|| format!("read {}", path.display()))?;
     if size > max as u64 {
         let text = String::from_utf8_lossy(&data);
-        return Ok(format!("{text}\n\n[truncated at {max} bytes; file size {size}]"));
+        return Ok(format!(
+            "{text}\n\n[truncated at {max} bytes; file size {size}]"
+        ));
     }
     Ok(String::from_utf8_lossy(&data).into_owned())
 }
@@ -69,7 +74,7 @@ fn prior_content(path: &Path, required: bool) -> Result<Option<String>> {
     let size = match std::fs::metadata(path) {
         Ok(m) => m.len(),
         Err(e) if required => {
-            return Err(e).with_context(|| format!("read {} for patch", path.display()))
+            return Err(e).with_context(|| format!("read {} for patch", path.display()));
         }
         Err(_) => return Ok(None),
     };
@@ -84,9 +89,7 @@ fn prior_content(path: &Path, required: bool) -> Result<Option<String>> {
     }
     match std::fs::read_to_string(path) {
         Ok(s) => Ok(Some(s)),
-        Err(e) if required => {
-            Err(e).with_context(|| format!("read {} for patch", path.display()))
-        }
+        Err(e) if required => Err(e).with_context(|| format!("read {} for patch", path.display())),
         Err(_) => Ok(None),
     }
 }
@@ -123,10 +126,8 @@ pub fn patch_file(workdir: &Path, args: PatchFileArgs) -> Result<WriteFileOutcom
     // Resolve tagged placeholders against the real disk content BEFORE
     // matching — patches built from a redacted read (tagged old_string)
     // previously could never match disk.
-    let (old_string, n_old) =
-        crate::tools::redact::restore_tags(Some(&prior), &args.old_string);
-    let (new_string, n_new) =
-        crate::tools::redact::restore_tags(Some(&prior), &args.new_string);
+    let (old_string, n_old) = crate::tools::redact::restore_tags(Some(&prior), &args.old_string);
+    let (new_string, n_new) = crate::tools::redact::restore_tags(Some(&prior), &args.new_string);
     let cleaned = PatchFileArgs {
         old_string,
         new_string,
@@ -152,8 +153,7 @@ pub fn write_file(workdir: &Path, args: WriteFileArgs) -> Result<WriteFileOutcom
     // Tagged placeholders from the model's redacted view are resolved against
     // the file's current contents (crush write-back parity) — the model can
     // rewrite a secrets file without corrupting values it must not see.
-    let (content, restored) =
-        crate::tools::redact::restore_tags(prior.as_deref(), &args.content);
+    let (content, restored) = crate::tools::redact::restore_tags(prior.as_deref(), &args.content);
     let mut out = commit_write(workdir, &path, &args.path, prior.as_deref(), &content)?;
     if restored > 0 {
         out.summary.push_str(&format!(
@@ -200,10 +200,7 @@ fn commit_write(
         file_diff.lines_added,
         file_diff.lines_removed,
     );
-    Ok(WriteFileOutcome {
-        summary,
-        file_diff,
-    })
+    Ok(WriteFileOutcome { summary, file_diff })
 }
 
 pub fn list_dir(workdir: &Path, args: ListDirArgs, roots: &[std::path::PathBuf]) -> Result<String> {
@@ -249,7 +246,10 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert!(out.contains("[truncated at 100 bytes; file size 2048]"), "{out}");
+        assert!(
+            out.contains("[truncated at 100 bytes; file size 2048]"),
+            "{out}"
+        );
         assert!(out.len() < 300);
     }
 
@@ -273,8 +273,15 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(out.summary.contains("restored 1 redacted placeholder"), "{}", out.summary);
-        assert_eq!(std::fs::read_to_string(dir.join(".env")).unwrap(), real.replace("debug", "info"));
+        assert!(
+            out.summary.contains("restored 1 redacted placeholder"),
+            "{}",
+            out.summary
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join(".env")).unwrap(),
+            real.replace("debug", "info")
+        );
     }
 
     #[test]
@@ -290,7 +297,10 @@ mod tests {
             PatchFileArgs {
                 path: ".env".into(),
                 old_string: "LOG_LEVEL=debug".into(),
-                new_string: format!("API_KEY={}\nLOG_LEVEL=info", crate::tools::redact::tagged("supersecretvalue123")),
+                new_string: format!(
+                    "API_KEY={}\nLOG_LEVEL=info",
+                    crate::tools::redact::tagged("supersecretvalue123")
+                ),
                 replace_all: false,
             },
         )
@@ -344,7 +354,11 @@ mod tests {
     #[test]
     fn patch_file_refuses_oversized_prior() {
         let dir = testdir("patch");
-        std::fs::write(dir.join("big.txt"), "x".repeat(WRITE_PRIOR_MAX as usize + 1)).unwrap();
+        std::fs::write(
+            dir.join("big.txt"),
+            "x".repeat(WRITE_PRIOR_MAX as usize + 1),
+        )
+        .unwrap();
         let res = patch_file(
             &dir,
             PatchFileArgs {
@@ -363,7 +377,11 @@ mod tests {
     #[test]
     fn write_file_over_oversized_prior_skips_backup() {
         let dir = testdir("write");
-        std::fs::write(dir.join("big.txt"), "x".repeat(WRITE_PRIOR_MAX as usize + 1)).unwrap();
+        std::fs::write(
+            dir.join("big.txt"),
+            "x".repeat(WRITE_PRIOR_MAX as usize + 1),
+        )
+        .unwrap();
         let out = write_file(
             &dir,
             WriteFileArgs {

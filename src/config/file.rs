@@ -150,8 +150,8 @@ pub fn load_config_file() -> Result<Option<FileConfig>> {
     if !path.exists() {
         return Ok(None);
     }
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("read {}", path.display()))?;
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
     let cfg: FileConfig = toml::from_str(&text).context("parse config.toml")?;
     Ok(Some(cfg))
 }
@@ -415,10 +415,7 @@ fn save_model_selection_to(
             "provider".to_string(),
             toml::Value::String(provider.id().to_string()),
         );
-        table.insert(
-            "model".to_string(),
-            toml::Value::String(model.to_string()),
-        );
+        table.insert("model".to_string(), toml::Value::String(model.to_string()));
         table.insert(
             "base_url".to_string(),
             toml::Value::String(base_url.to_string()),
@@ -469,15 +466,17 @@ pub fn resolve_api_key(
     }
 
     if let Ok(k) = std::env::var(provider.env_var())
-        && !k.is_empty() {
-            return Ok(k);
-        }
+        && !k.is_empty()
+    {
+        return Ok(k);
+    }
 
     if let Some(alt) = provider.alt_env_var()
         && let Ok(k) = std::env::var(alt)
-            && !k.is_empty() {
-                return Ok(k);
-            }
+        && !k.is_empty()
+    {
+        return Ok(k);
+    }
 
     bail!(
         "missing API key for {:?}; set {} or pass --*-api-key",
@@ -507,8 +506,7 @@ mod tests {
     fn project_shell_replaces_global() {
         let global = file_with_shell(&["cargo "], true, Some("cargo test"));
         let project = file_with_shell(&["npm "], false, Some("npm test"));
-        let (allow, req, cmd, _fmt, steps) =
-            shell_from_files(Some(&project), Some(&global));
+        let (allow, req, cmd, _fmt, steps) = shell_from_files(Some(&project), Some(&global));
         assert_eq!(allow, vec!["npm ".to_string()]);
         assert!(!req);
         assert_eq!(cmd.as_deref(), Some("npm test"));
@@ -704,10 +702,7 @@ extra_read_dirs = ["~/.ssh", "../sneaky"]
         std::fs::create_dir_all(dir.join(".freeloop")).unwrap();
         std::fs::write(project_config_path(&dir), "ok = 1").unwrap();
         assert!(project_config_mtime(&dir).is_some());
-        assert_eq!(
-            project_config_path(&dir),
-            dir.join(".freeloop/config.toml")
-        );
+        assert_eq!(project_config_path(&dir), dir.join(".freeloop/config.toml"));
 
         std::fs::write(project_config_path(&dir), "not [ valid").unwrap();
         assert!(load_project_config_file(&dir).is_err());
@@ -773,8 +768,7 @@ extra_read_dirs = ["~/.ssh", "../sneaky"]
         let global: FileConfig =
             toml::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
         assert!(is_trusted(&work, Some(&global)));
-        let (proj, skipped) =
-            trusted_project_overlay(&work, Some(&global), false).unwrap();
+        let (proj, skipped) = trusted_project_overlay(&work, Some(&global), false).unwrap();
         assert_eq!(proj.unwrap().model.as_deref(), Some("x"));
         assert!(!skipped);
         assert!(!is_trusted(&dir.join("other"), Some(&global)));
@@ -797,19 +791,20 @@ extra_read_dirs = ["~/.ssh", "../sneaky"]
         )
         .unwrap();
 
-        save_model_selection_to(&path, Provider::Kimi, "kimi-k2", "https://api.moonshot.cn/v1")
-            .unwrap();
+        save_model_selection_to(
+            &path,
+            Provider::Kimi,
+            "kimi-k2",
+            "https://api.moonshot.cn/v1",
+        )
+        .unwrap();
 
         let cfg: FileConfig = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(cfg.provider, Some(Provider::Kimi));
         assert_eq!(cfg.model.as_deref(), Some("kimi-k2"));
-        assert_eq!(
-            cfg.base_url.as_deref(),
-            Some("https://api.moonshot.cn/v1")
-        );
+        assert_eq!(cfg.base_url.as_deref(), Some("https://api.moonshot.cn/v1"));
         // Untouched sections survive — secrets and UI prefs are not clobbered.
-        let root: toml::Value =
-            toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let root: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(root["keys"]["kimi"].as_str(), Some("sekrit"));
         assert_eq!(root["tui"]["theme"].as_str(), Some("hc"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -820,13 +815,19 @@ extra_read_dirs = ["~/.ssh", "../sneaky"]
         // Repo-controlled (trust-gated) file — a planted 2 MiB config must
         // not load whole: the 1 MiB read bound truncates, the TOML parse of
         // the truncated junk fails, and the error surfaces honestly.
-        let dir =
-            std::env::temp_dir().join(format!("freeloop-pcfg-big-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freeloop-pcfg-big-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".freeloop")).unwrap();
-        std::fs::write(dir.join(".freeloop/config.toml"), "x".repeat(2 * 1024 * 1024)).unwrap();
+        std::fs::write(
+            dir.join(".freeloop/config.toml"),
+            "x".repeat(2 * 1024 * 1024),
+        )
+        .unwrap();
         let err = load_project_config_file(&dir).unwrap_err().to_string();
-        assert!(err.contains("parse"), "truncated junk must fail parse: {err}");
+        assert!(
+            err.contains("parse"),
+            "truncated junk must fail parse: {err}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

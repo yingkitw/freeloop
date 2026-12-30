@@ -72,7 +72,11 @@ impl JsonlEvents {
                 })]
             }
             ObserveEvent::ToolEnd { body } => {
-                let status = if body.starts_with("error") { "failed" } else { "completed" };
+                let status = if body.starts_with("error") {
+                    "failed"
+                } else {
+                    "completed"
+                };
                 vec![json!({
                     "type": "item.completed",
                     "item": {
@@ -133,7 +137,10 @@ fn clip(text: &str, max_chars: usize) -> String {
 }
 
 fn print_jsonl(event: Value) {
-    println!("{}", serde_json::to_string(&event).expect("jsonl event serializes"));
+    println!(
+        "{}",
+        serde_json::to_string(&event).expect("jsonl event serializes")
+    );
 }
 
 pub async fn run_prompt(
@@ -224,7 +231,10 @@ pub async fn run_prompt(
         let mut guard = agent.lock().await;
         guard.refresh_context_estimate();
         let summary = guard.token_summary();
-        print_jsonl(JsonlEvents::turn_completed(&summary.stats, summary.estimate));
+        print_jsonl(JsonlEvents::turn_completed(
+            &summary.stats,
+            summary.estimate,
+        ));
     } else if json {
         println!(
             "{}",
@@ -266,7 +276,14 @@ pub fn run_prompt_blocking(
     output_schema: Option<String>,
 ) -> Result<()> {
     let rt = crate::agent_runtime()?;
-    rt.block_on(run_prompt(cfg, prompt, json, jsonl, approve_shell, output_schema))?;
+    rt.block_on(run_prompt(
+        cfg,
+        prompt,
+        json,
+        jsonl,
+        approve_shell,
+        output_schema,
+    ))?;
     Ok(())
 }
 #[cfg(test)]
@@ -303,7 +320,9 @@ mod tests {
             name: "read_file",
             arguments: "{}",
         });
-        let ended = events.observe(&ObserveEvent::ToolEnd { body: "error: missing" });
+        let ended = events.observe(&ObserveEvent::ToolEnd {
+            body: "error: missing",
+        });
         assert_eq!(started[0]["item"]["id"], "tool-1");
         assert_eq!(ended[0]["item"]["id"], "tool-1");
         assert_eq!(ended[0]["item"]["status"], "failed");

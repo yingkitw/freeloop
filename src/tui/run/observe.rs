@@ -80,7 +80,13 @@ mod tests {
         const EXPECTED: [(fn() -> ObserveEvent<'static>, usize); 4] = [
             (|| ObserveEvent::ModelWait, 1),
             (|| ObserveEvent::AssistantDelta { text: "" }, 1),
-            (|| ObserveEvent::ToolStart { name: "", arguments: "" }, 2),
+            (
+                || ObserveEvent::ToolStart {
+                    name: "",
+                    arguments: "",
+                },
+                2,
+            ),
             (|| ObserveEvent::ToolEnd { body: "" }, 2),
         ];
         for (make, count) in EXPECTED {

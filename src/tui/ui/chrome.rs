@@ -7,13 +7,13 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 
 use crate::agent::{Agent, context_usage_text};
-use crate::tui::app::{App, RunState};
-use crate::tui::theme;
-use crate::tui::info::{fit_label, header_compact, header_lines};
 use crate::skills::skill_hint;
+use crate::tui::app::{App, RunState};
+use crate::tui::info::{fit_label, header_compact, header_lines};
 use crate::tui::mentions::mention_hint;
 use crate::tui::slash::{is_slash_input, slash_command_hint};
 use crate::tui::text_width::{display_width, input_cursor_pos, sanitize_input_row};
+use crate::tui::theme;
 
 pub fn draw_header(frame: &mut Frame, area: Rect, app: &App, agent: &Agent, rows: u16) {
     let state_style = if app.state == RunState::Busy {
@@ -123,7 +123,10 @@ pub fn draw_input(frame: &mut Frame, area: Rect, app: &App) -> Rect {
         if max_rows == 1 {
             // Degenerate 1-row approval box: surface the first command.
             vec![Line::from(Span::styled(
-                ap.commands.first().map(|c| crate::tools::shell::escape_controls(c)).unwrap_or_default(),
+                ap.commands
+                    .first()
+                    .map(|c| crate::tools::shell::escape_controls(c))
+                    .unwrap_or_default(),
                 theme::busy(),
             ))]
         } else {
@@ -133,7 +136,12 @@ pub fn draw_input(frame: &mut Frame, area: Rect, app: &App) -> Rect {
                 .commands
                 .iter()
                 .take(take)
-                .map(|c| Line::from(Span::styled(crate::tools::shell::escape_controls(c), theme::busy())))
+                .map(|c| {
+                    Line::from(Span::styled(
+                        crate::tools::shell::escape_controls(c),
+                        theme::busy(),
+                    ))
+                })
                 .collect();
             if overflow {
                 rows.push(Line::from(Span::styled(
@@ -193,13 +201,20 @@ fn write_approval_lines(
         return Vec::new();
     }
     let mut rows: Vec<Line<'static>> = Vec::new();
-    let max_files = if max_rows == 1 { 0 } else { ap.previews.len().min(3).min(max_rows) };
+    let max_files = if max_rows == 1 {
+        0
+    } else {
+        ap.previews.len().min(3).min(max_rows)
+    };
     for p in ap.previews.iter().take(max_files) {
         let counts = match &p.content {
             Some(c) => format!(" (+{} −{})", c.diff.lines_added, c.diff.lines_removed),
             None => String::new(),
         };
-        let label = fit_label(&crate::tools::shell::escape_controls(&format!("{}{counts}", p.label)), width);
+        let label = fit_label(
+            &crate::tools::shell::escape_controls(&format!("{}{counts}", p.label)),
+            width,
+        );
         rows.push(Line::from(Span::styled(label, theme::busy())));
     }
     if ap.previews.len() > max_files && rows.len() < max_rows && max_rows > 1 {
@@ -211,12 +226,16 @@ fn write_approval_lines(
     if let Some(content) = ap.previews.iter().find_map(|p| p.content.as_ref()) {
         let budget = max_rows.min(WRITE_APPROVAL_ROWS).saturating_sub(rows.len());
         if budget > 0 {
-            let diff_lines = crate::tui::highlight::render_unified_diff(&content.diff.unified, width);
+            let diff_lines =
+                crate::tui::highlight::render_unified_diff(&content.diff.unified, width);
             let take = diff_lines.len().min(budget.saturating_sub(1));
             let truncated = take < diff_lines.len();
             rows.extend(diff_lines.into_iter().take(take));
             if truncated && rows.len() < max_rows {
-                rows.push(Line::from(Span::styled("… diff truncated".to_string(), theme::hint())));
+                rows.push(Line::from(Span::styled(
+                    "… diff truncated".to_string(),
+                    theme::hint(),
+                )));
             }
         }
     }
@@ -234,10 +253,7 @@ pub(crate) fn sanitize_row(row: &str) -> String {
 
 #[cfg(test)]
 pub(crate) fn input_cursor_at_end(input: &str, width: u16) -> (usize, usize) {
-    let pos = input_cursor_pos(
-        input,
-        Rect::new(0, 0, width.max(1), u16::MAX),
-    );
+    let pos = input_cursor_pos(input, Rect::new(0, 0, width.max(1), u16::MAX));
     (usize::from(pos.y), usize::from(pos.x))
 }
 
@@ -246,13 +262,7 @@ pub(crate) fn input_cursor_at_end(input: &str, width: u16) -> (usize, usize) {
 /// status bar must NOT repeat the same estimate in a second wording. Only when
 /// the header is hidden (tiny terminals) does the status bar pick it up, so no
 /// layout ever loses the gauge. Audit 2026-12-21: both printed it every frame.
-pub fn draw_status(
-    frame: &mut Frame,
-    area: Rect,
-    app: &App,
-    agent: &Agent,
-    header_visible: bool,
-) {
+pub fn draw_status(frame: &mut Frame, area: Rect, app: &App, agent: &Agent, header_visible: bool) {
     let style = if app.state == RunState::Busy {
         theme::busy()
     } else if !app.status.is_empty() {
@@ -378,7 +388,10 @@ pub fn draw_status(
     } else {
         let room = w.saturating_sub(display_width(&indicators) + 3);
         if room >= 8 {
-            format!("{indicators} · {}", crate::tui::info::truncate_end(&hint, room))
+            format!(
+                "{indicators} · {}",
+                crate::tui::info::truncate_end(&hint, room)
+            )
         } else {
             indicators
         }

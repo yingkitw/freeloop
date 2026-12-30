@@ -122,10 +122,7 @@ impl LspManager {
 /// Insert `textDocument.uri` into the request params.
 fn with_doc(path: &Path, mut params: Value) -> Value {
     if let Some(obj) = params.as_object_mut() {
-        obj.insert(
-            "textDocument".into(),
-            json!({"uri": uri(path)}),
-        );
+        obj.insert("textDocument".into(), json!({"uri": uri(path)}));
     }
     params
 }
@@ -359,7 +356,9 @@ fn format_locations(result: &Value, workdir: &Path) -> String {
             .strip_prefix("file://")
             .unwrap_or("")
             .replace("%20", " ");
-        let rel = Path::new(&raw).strip_prefix(workdir).unwrap_or(Path::new(&raw));
+        let rel = Path::new(&raw)
+            .strip_prefix(workdir)
+            .unwrap_or(Path::new(&raw));
         lines.push(format!("{}:{}:{}", rel.display(), line, ch));
     };
     match result {
@@ -393,7 +392,11 @@ fn format_hover(result: &Value) -> String {
             }
         }
         Value::Array(a) => a.iter().for_each(|x| {
-            if let Some(s) = x.get("value").and_then(Value::as_str).or_else(|| x.as_str()) {
+            if let Some(s) = x
+                .get("value")
+                .and_then(Value::as_str)
+                .or_else(|| x.as_str())
+            {
                 out.push_str(s);
                 out.push('\n');
             }
@@ -419,7 +422,8 @@ fn format_symbols(result: &Value, path: &Path, workdir: &Path) -> String {
             let range = if s.get("location").is_some() {
                 s.pointer("/location/range/start")
             } else {
-                s.pointer("/range/start").or_else(|| s.pointer("/selectionRange/start"))
+                s.pointer("/range/start")
+                    .or_else(|| s.pointer("/selectionRange/start"))
             };
             let line = range
                 .and_then(|r| r.get("line"))
@@ -474,10 +478,11 @@ pub async fn call_outcome(
         match parsed {
             Err(e) => format!("error: {e:#}"),
             Ok(a) => {
-                let path = match crate::config::validate_read_path(&workdir, &roots, Path::new(&a.path)) {
-                    Ok(p) => p,
-                    Err(e) => return format!("error: {e:#}"),
-                };
+                let path =
+                    match crate::config::validate_read_path(&workdir, &roots, Path::new(&a.path)) {
+                        Ok(p) => p,
+                        Err(e) => return format!("error: {e:#}"),
+                    };
                 let hint = a
                     .path
                     .rsplit('.')
@@ -499,7 +504,12 @@ pub async fn call_outcome(
                 };
                 let out = match a.op.as_str() {
                     "definition" => g
-                        .request(&lang, &path, "textDocument/definition", json!({"position": pos()}))
+                        .request(
+                            &lang,
+                            &path,
+                            "textDocument/definition",
+                            json!({"position": pos()}),
+                        )
                         .await
                         .map(|r| format_locations(&r, &workdir)),
                     "references" => g
@@ -512,7 +522,12 @@ pub async fn call_outcome(
                         .await
                         .map(|r| format_locations(&r, &workdir)),
                     "hover" => g
-                        .request(&lang, &path, "textDocument/hover", json!({"position": pos()}))
+                        .request(
+                            &lang,
+                            &path,
+                            "textDocument/hover",
+                            json!({"position": pos()}),
+                        )
                         .await
                         .map(|r| format_hover(&r)),
                     "symbols" => g
@@ -654,7 +669,10 @@ done
         let out = call_outcome(
             &agent,
             &dir,
-            &format!(r#"{{"op":"hover","path":"{}","line":1}}"#, outer.join("secret.rs").display()),
+            &format!(
+                r#"{{"op":"hover","path":"{}","line":1}}"#,
+                outer.join("secret.rs").display()
+            ),
             &rx,
         )
         .await;
@@ -670,10 +688,7 @@ done
         std::fs::write(dir.join("a.rs"), "fn main() {}\n").unwrap();
         let cmd = fake_server(&dir);
         let mut mgr = LspManager::new(
-            BTreeMap::from([(
-                "rust".to_string(),
-                (cmd, vec!["rs".to_string()]),
-            )]),
+            BTreeMap::from([("rust".to_string(), (cmd, vec!["rs".to_string()]))]),
             dir.clone(),
             crate::tools::sandbox::SandboxCfg::default(),
         );
@@ -729,11 +744,7 @@ done
             dir.clone(),
             crate::tools::sandbox::SandboxCfg::default(),
         );
-        let err = mgr
-            .ensure("rust")
-            .await
-            .err()
-            .expect("spawn must fail");
+        let err = mgr.ensure("rust").await.err().expect("spawn must fail");
         assert!(format!("{err:#}").contains("header line over"), "{err:#}");
         let _ = std::fs::remove_dir_all(&dir);
     }

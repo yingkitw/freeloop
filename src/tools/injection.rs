@@ -35,10 +35,7 @@ const PATTERNS: &[&str] = &[
 /// Return the matched pattern when `text` looks like a prompt injection.
 pub fn detect(text: &str) -> Option<&'static str> {
     let lower = text.to_lowercase();
-    PATTERNS
-        .iter()
-        .find(|p| lower.contains(**p))
-        .copied()
+    PATTERNS.iter().find(|p| lower.contains(**p)).copied()
 }
 
 /// Prefix prepended to the API tool result so the model sees the flag inline.

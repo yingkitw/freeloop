@@ -101,16 +101,24 @@ mod tests {
                 }),
             ))],
         ));
-        let mut parent =
-            Agent::new_shared(mock, std::sync::Arc::from(wd.as_path()), ShellPolicy::default(), 0);
+        let mut parent = Agent::new_shared(
+            mock,
+            std::sync::Arc::from(wd.as_path()),
+            ShellPolicy::default(),
+            0,
+        );
 
         let child = side_question_child(&mut parent);
         assert!(child.read_only, "the side-question child is read-only");
         let child = Arc::new(tokio::sync::Mutex::new(child));
         let (_tx, rx) = watch::channel(false);
-        let (answer, stats) =
-            run_side_question(child, "why is the cache cold?".into(), rx).await.unwrap();
-        assert_eq!(answer, "the cache is cold on the first turn because nothing is warm yet");
+        let (answer, stats) = run_side_question(child, "why is the cache cold?".into(), rx)
+            .await
+            .unwrap();
+        assert_eq!(
+            answer,
+            "the cache is cold on the first turn because nothing is warm yet"
+        );
         assert_eq!(stats.session_prompt, 30, "child usage returns for the fold");
         assert_eq!(stats.session_completion, 7);
 
@@ -148,19 +156,31 @@ mod tests {
             "m",
             vec![
                 Ok((write_call, Some("tool_calls".into()), None)),
-                Ok((text_reply("I could not write — answered from reading only"), Some("stop".into()), None)),
+                Ok((
+                    text_reply("I could not write — answered from reading only"),
+                    Some("stop".into()),
+                    None,
+                )),
             ],
         ));
-        let mut parent =
-            Agent::new_shared(mock, std::sync::Arc::from(wd.as_path()), ShellPolicy::default(), 0);
+        let mut parent = Agent::new_shared(
+            mock,
+            std::sync::Arc::from(wd.as_path()),
+            ShellPolicy::default(),
+            0,
+        );
         let child = Arc::new(tokio::sync::Mutex::new(side_question_child(&mut parent)));
         let (_tx, rx) = watch::channel(false);
-        let (answer, _) =
-            run_side_question(child, "try to write a file".into(), rx).await.unwrap();
+        let (answer, _) = run_side_question(child, "try to write a file".into(), rx)
+            .await
+            .unwrap();
 
         // Unavailable tools, not prompt wording, enforce the restriction —
         // the read-only gate denied the write and nothing landed on disk.
-        assert!(!wd.join("pwned.rs").exists(), "read-only child must not write");
+        assert!(
+            !wd.join("pwned.rs").exists(),
+            "read-only child must not write"
+        );
         assert_eq!(answer, "I could not write — answered from reading only");
         assert_eq!(parent.api_history.len(), 1, "parent history untouched");
         let _ = std::fs::remove_dir_all(&wd);

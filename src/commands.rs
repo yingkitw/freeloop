@@ -26,8 +26,7 @@ pub fn load(workdir: &Path) -> Vec<SlashDef> {
 
 pub(crate) fn load_from(workdir: &Path, home: &Path) -> Vec<SlashDef> {
     let mut out = scan_dir(&workdir.join(".claude").join("commands"));
-    let names: std::collections::HashSet<String> =
-        out.iter().map(|d| d.name.clone()).collect();
+    let names: std::collections::HashSet<String> = out.iter().map(|d| d.name.clone()).collect();
     out.extend(
         scan_dir(&home.join(".claude").join("commands"))
             .into_iter()
@@ -193,11 +192,13 @@ mod tests {
 
     #[test]
     fn load_missing_dir_is_empty() {
-        assert!(load_from(
-            Path::new("/nonexistent-freeloop-dir"),
-            Path::new("/nonexistent-freeloop-home")
-        )
-        .is_empty());
+        assert!(
+            load_from(
+                Path::new("/nonexistent-freeloop-dir"),
+                Path::new("/nonexistent-freeloop-home")
+            )
+            .is_empty()
+        );
     }
 
     #[test]

@@ -76,7 +76,8 @@ impl MemoryStore {
 
     pub fn delete(&mut self, id_or_prefix: &str) -> Result<bool> {
         let before = self.entries.len();
-        self.entries.retain(|e| e.id != id_or_prefix && !e.id.starts_with(id_or_prefix));
+        self.entries
+            .retain(|e| e.id != id_or_prefix && !e.id.starts_with(id_or_prefix));
         let removed = self.entries.len() != before;
         if removed {
             self.save()?;
@@ -97,12 +98,14 @@ impl MemoryStore {
 
     fn save(&self) -> Result<()> {
         if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("create {}", parent.display()))?;
         }
         let tmp = self.path.with_extension("json.tmp");
         let body = serde_json::to_string_pretty(&self.entries)?;
         std::fs::write(&tmp, body).with_context(|| format!("write {}", tmp.display()))?;
-        std::fs::rename(&tmp, &self.path).with_context(|| format!("replace {}", self.path.display()))?;
+        std::fs::rename(&tmp, &self.path)
+            .with_context(|| format!("replace {}", self.path.display()))?;
         Ok(())
     }
 }
@@ -151,7 +154,10 @@ fn context_from(store: MemoryStore, label: &str) -> Option<String> {
     Some(format!("--- {label} ---\n{}", body.trim_end()))
 }
 
-pub fn render_entries<'a>(label: &str, entries: impl IntoIterator<Item = &'a MemoryEntry>) -> String {
+pub fn render_entries<'a>(
+    label: &str,
+    entries: impl IntoIterator<Item = &'a MemoryEntry>,
+) -> String {
     let mut out = String::new();
     for e in entries {
         let tags = if e.tags.is_empty() {
@@ -160,12 +166,18 @@ pub fn render_entries<'a>(label: &str, entries: impl IntoIterator<Item = &'a Mem
             format!(" #{}", e.tags.join(" #"))
         };
         let preview: String = e.content.chars().take(160).collect();
-        let ellipsis = if e.content.chars().count() > 160 { "…" } else { "" };
-        out.push_str(&format!("  [{label}] {}: {preview}{ellipsis}{tags}\n", e.id));
+        let ellipsis = if e.content.chars().count() > 160 {
+            "…"
+        } else {
+            ""
+        };
+        out.push_str(&format!(
+            "  [{label}] {}: {preview}{ellipsis}{tags}\n",
+            e.id
+        ));
     }
     out
 }
-
 
 /// Shared `/memory` command implementation for the TUI and ACP built-ins.
 /// Returns `(reply, mutated)`; callers rebuild the system prompt after mutations.
@@ -185,7 +197,11 @@ pub fn command(args: &str, workdir: &Path, home: &Path) -> Result<(String, bool)
                 Some(tail) => (true, tail.trim()),
                 None => (false, rest),
             };
-            let store = if global_scope { &mut global } else { &mut project };
+            let store = if global_scope {
+                &mut global
+            } else {
+                &mut project
+            };
             let scope = if global_scope { "global" } else { "project" };
             let id = store.add(content, vec!["manual".into()])?;
             Ok((format!("memory added ({scope}): {id}"), true))
@@ -239,7 +255,8 @@ mod tests {
     use super::*;
 
     fn tempdir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("freeloop-memory-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("freeloop-memory-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -266,7 +283,11 @@ mod tests {
         let dir = tempdir("limits");
         let mut store = MemoryStore::load(dir.join("memory.json")).unwrap();
         assert!(store.add("   ", vec![]).is_err());
-        assert!(store.add(&"x".repeat(MAX_CONTENT_CHARS + 1), vec![]).is_err());
+        assert!(
+            store
+                .add(&"x".repeat(MAX_CONTENT_CHARS + 1), vec![])
+                .is_err()
+        );
         for i in 0..MAX_ENTRIES {
             store.add(&format!("entry {i}"), vec![]).unwrap();
         }

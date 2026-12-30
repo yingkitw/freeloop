@@ -13,7 +13,11 @@ pub fn collapse_diff_preview(unified: &str) -> String {
         return unified.to_string();
     }
     let head: Vec<&str> = lines.iter().take(COLLAPSED_DIFF_LINES).copied().collect();
-    format!("{}\n… ({} more lines; expand)", head.join("\n"), lines.len() - COLLAPSED_DIFF_LINES)
+    format!(
+        "{}\n… ({} more lines; expand)",
+        head.join("\n"),
+        lines.len() - COLLAPSED_DIFF_LINES
+    )
 }
 
 pub fn render_unified_diff(unified: &str, width: usize) -> Vec<Line<'static>> {
@@ -53,7 +57,10 @@ mod tests {
 
     #[test]
     fn truncates_long_diff() {
-        let big = (0..30).map(|i| format!("+line {i}")).collect::<Vec<_>>().join("\n");
+        let big = (0..30)
+            .map(|i| format!("+line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
         let c = collapse_diff_preview(&big);
         assert!(c.contains("more lines"));
     }
@@ -67,7 +74,10 @@ mod tests {
             .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
             .collect();
         assert!(joined.contains("+        let x"), "indent lost: {joined:?}");
-        assert!(joined.contains("         let y"), "context indent lost: {joined:?}");
+        assert!(
+            joined.contains("         let y"),
+            "context indent lost: {joined:?}"
+        );
     }
 
     #[test]

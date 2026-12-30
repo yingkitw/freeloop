@@ -35,13 +35,7 @@ fn make_agent(base: String, workdir: &std::path::Path) -> Arc<tokio::sync::Mutex
 /// One step's worth of tool calls (read_file — plan-safe, no approvals).
 fn canned_steps(count: usize) -> Vec<String> {
     (0..count)
-        .map(|i| {
-            sse_calls(&[(
-                &format!("c{i}"),
-                "read_file",
-                r#"{"path":"x"}"#,
-            )])
-        })
+        .map(|i| sse_calls(&[(&format!("c{i}"), "read_file", r#"{"path":"x"}"#)]))
         .collect()
 }
 
@@ -144,11 +138,10 @@ async fn tool_errors_route_to_the_test_root_not_the_real_log() {
     let before = std::fs::read(&real_log).ok();
 
     // One turn, one failing tool result — log_error("tool", …) fires.
-    let (base, _reqs) = serve_bodies(vec![sse_calls(&[(
-        "c0",
-        "read_file",
-        r#"{"path":"does-not-exist"}"#,
-    )]), sse_text("done")]);
+    let (base, _reqs) = serve_bodies(vec![
+        sse_calls(&[("c0", "read_file", r#"{"path":"does-not-exist"}"#)]),
+        sse_text("done"),
+    ]);
     let agent = make_agent(base, &temp_workdir("leak"));
     Agent::run_user_turn_headless(Arc::clone(&agent), "go".into(), |_| {})
         .await

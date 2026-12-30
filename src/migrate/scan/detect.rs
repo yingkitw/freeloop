@@ -1,4 +1,3 @@
-
 use serde_json::Value;
 
 use crate::config::Provider;
@@ -53,7 +52,10 @@ pub(crate) fn parse_codex_config(text: &str) -> Option<ModelProfile> {
         .or_else(|| profile::map_opencode_provider_id(provider_name))?;
     let mut p = ModelProfile {
         provider: Some(provider),
-        model: doc.get("model").and_then(|v| v.as_str()).map(str::to_string),
+        model: doc
+            .get("model")
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
         base_url: Some(base_url.to_string()),
         keys: Keys::default(),
         ..Default::default()
@@ -103,37 +105,38 @@ fn push_claude_code(out: &mut Vec<DetectedTool>) {
     }
     let mut profile = None;
     if let Ok(text) = std::fs::read_to_string(&path)
-        && let Ok(v) = serde_json::from_str::<Value>(&text) {
-            let mut p = ModelProfile::default();
-            if let Some(m) = v.get("model").and_then(Value::as_str) {
-                p.model = Some(m.to_string());
-            }
-            if let Some(env) = v.get("env").and_then(Value::as_object) {
-                let base = env
-                    .get("ANTHROPIC_BASE_URL")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                let token = env
-                    .get("ANTHROPIC_AUTH_TOKEN")
-                    .or_else(|| env.get("ANTHROPIC_API_KEY"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                if !base.is_empty() && !token.is_empty() {
-                    p = profile::anthropic_base_to_profile(base, token);
-                    if let Some(m) = v.get("model").and_then(Value::as_str) {
-                        p.model = Some(normalize_claude_model(m));
-                    }
+        && let Ok(v) = serde_json::from_str::<Value>(&text)
+    {
+        let mut p = ModelProfile::default();
+        if let Some(m) = v.get("model").and_then(Value::as_str) {
+            p.model = Some(m.to_string());
+        }
+        if let Some(env) = v.get("env").and_then(Value::as_object) {
+            let base = env
+                .get("ANTHROPIC_BASE_URL")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let token = env
+                .get("ANTHROPIC_AUTH_TOKEN")
+                .or_else(|| env.get("ANTHROPIC_API_KEY"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if !base.is_empty() && !token.is_empty() {
+                p = profile::anthropic_base_to_profile(base, token);
+                if let Some(m) = v.get("model").and_then(Value::as_str) {
+                    p.model = Some(normalize_claude_model(m));
                 }
             }
-            p.shell_allowlist = claude_shell_prefixes(&v);
-            if p.model.is_some()
-                || p.keys.glm.is_some()
-                || p.keys.kimi.is_some()
-                || p.keys.vercel.is_some()
-            {
-                profile = Some(p);
-            }
         }
+        p.shell_allowlist = claude_shell_prefixes(&v);
+        if p.model.is_some()
+            || p.keys.glm.is_some()
+            || p.keys.kimi.is_some()
+            || p.keys.vercel.is_some()
+        {
+            profile = Some(p);
+        }
+    }
     out.push(DetectedTool {
         name: "claude-code",
         config_path: path,
@@ -158,9 +161,10 @@ fn push_aider(out: &mut Vec<DetectedTool>) {
     let installed = has_binary("aider");
     let mut profile = None;
     if path.is_file()
-        && let Ok(text) = std::fs::read_to_string(&path) {
-            profile = parse_aider_config(&text, path.extension().and_then(|s| s.to_str()));
-        }
+        && let Ok(text) = std::fs::read_to_string(&path)
+    {
+        profile = parse_aider_config(&text, path.extension().and_then(|s| s.to_str()));
+    }
     if path.is_file() || installed {
         out.push(DetectedTool {
             name: "aider",

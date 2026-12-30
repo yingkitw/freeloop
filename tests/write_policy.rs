@@ -55,7 +55,10 @@ async fn policy_splits_one_batch_per_call_without_prompting() {
     let env_args = write_args(".env", "SECRET=x");
     let src_args = write_args("src/a.rs", "fn a() {}");
     let (base, reqs) = serve_bodies(vec![
-        sse_calls(&[("c1", "write_file", &env_args), ("c2", "write_file", &src_args)]),
+        sse_calls(&[
+            ("c1", "write_file", &env_args),
+            ("c2", "write_file", &src_args),
+        ]),
         sse_text("done"),
     ]);
     let dir = tmp("split");
@@ -152,7 +155,10 @@ async fn unmatched_write_still_prompts_interactively() {
     let reply = run(Arc::clone(&agent), Some(&ui_tx)).await;
     assert_eq!(reply, "done");
     responder.await.unwrap();
-    assert_eq!(std::fs::read_to_string(dir.join("README.md")).unwrap(), "hi");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("README.md")).unwrap(),
+        "hi"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -58,7 +58,14 @@ fn parse_export_spec(spec: Option<&str>) -> (ExportFormat, String) {
             ExportFormat::Json => "freeloop-transcript.json",
             ExportFormat::Csv => "freeloop-transcript.csv",
         };
-        return (format, if rest.is_empty() { default.into() } else { rest.into() });
+        return (
+            format,
+            if rest.is_empty() {
+                default.into()
+            } else {
+                rest.into()
+            },
+        );
     }
     let format = match Path::new(spec).extension().and_then(|e| e.to_str()) {
         Some("json") => ExportFormat::Json,
@@ -95,7 +102,11 @@ pub fn ui_messages_to_csv(messages: &[UiMessage]) -> String {
     for m in messages.iter().filter(|m| m.role != UiRole::System) {
         let role = format!("{:?}", m.role).to_lowercase();
         let tool = m.tool_call.as_ref().map(|t| t.name.as_str()).unwrap_or("");
-        let args = m.tool_call.as_ref().map(|t| t.arguments.as_str()).unwrap_or("");
+        let args = m
+            .tool_call
+            .as_ref()
+            .map(|t| t.arguments.as_str())
+            .unwrap_or("");
         let diff = m.file_diff.as_ref().map(|d| d.path.as_str()).unwrap_or("");
         for cell in [role.as_str(), tool, args, m.content.as_str(), diff] {
             out.push_str(&csv_cell(cell));
@@ -212,11 +223,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
-        let client = LlmClient::new(
-            "http://127.0.0.1".into(),
-            "test".into(),
-            "fixture".into(),
-        );
+        let client = LlmClient::new("http://127.0.0.1".into(), "test".into(), "fixture".into());
         let agent = Agent::new(client, Arc::from(dir.as_path()), ShellPolicy::default());
         agent
             .ui_history
@@ -234,15 +241,12 @@ mod tests {
 
     #[test]
     fn export_rejects_path_escape() {
-        let dir = std::env::temp_dir().join(format!("freeloop-export-guard-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("freeloop-export-guard-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
-        let client = LlmClient::new(
-            "http://127.0.0.1".into(),
-            "test".into(),
-            "fixture".into(),
-        );
+        let client = LlmClient::new("http://127.0.0.1".into(), "test".into(), "fixture".into());
         let agent = Agent::new(client, Arc::from(dir.as_path()), ShellPolicy::default());
         let err = export_ui_markdown(&agent, &dir, Some("../outside.md"))
             .unwrap_err()
@@ -283,12 +287,17 @@ mod tests {
 
     #[test]
     fn export_spec_selects_format_and_default_names() {
-        assert_eq!(parse_export_spec(None), (ExportFormat::Markdown, DEFAULT_NAME.into()));
-        assert_eq!(parse_export_spec(Some("json")).1, "freeloop-transcript.json");
+        assert_eq!(
+            parse_export_spec(None),
+            (ExportFormat::Markdown, DEFAULT_NAME.into())
+        );
+        assert_eq!(
+            parse_export_spec(Some("json")).1,
+            "freeloop-transcript.json"
+        );
         assert_eq!(parse_export_spec(Some("csv out.csv")).0, ExportFormat::Csv);
         assert_eq!(parse_export_spec(Some("out.json")).0, ExportFormat::Json);
         assert_eq!(parse_export_spec(Some("out.csv")).1, "out.csv");
         assert_eq!(parse_export_spec(Some("notes")).0, ExportFormat::Markdown);
     }
-
 }

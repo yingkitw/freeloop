@@ -139,8 +139,6 @@ fn highlight_sys_line(line: &str) -> Vec<Span<'static>> {
     spans
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,11 +146,7 @@ mod tests {
     #[test]
     fn compact_send_line() {
         let lines = render_system_body("send · ~1.2k ctx", 40);
-        let joined: String = lines[0]
-            .spans
-            .iter()
-            .map(|s| s.content.as_ref())
-            .collect();
+        let joined: String = lines[0].spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(joined.contains("send"));
         assert!(joined.contains("1.2k"));
     }

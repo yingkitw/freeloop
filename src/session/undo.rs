@@ -7,10 +7,7 @@ use crate::tools::restore_from_backup;
 
 /// Files touched by tools since the latest user message (deduped, stable order).
 pub fn paths_from_last_turn(ui: &[UiMessage]) -> Vec<String> {
-    let start = ui
-        .iter()
-        .rposition(|m| m.role == UiRole::User)
-        .unwrap_or(0);
+    let start = ui.iter().rposition(|m| m.role == UiRole::User).unwrap_or(0);
     let mut out = Vec::new();
     for m in &ui[start..] {
         if let Some(diff) = &m.file_diff

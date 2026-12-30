@@ -4,8 +4,8 @@
 //! Dropped turns are not lost blindly: each one is folded into the rolling
 //! digest (pi-style rolling summary, mechanical stage) that rides the wire.
 
-use crate::chat::{ApiMessage, ApiRole};
 use super::tokens::estimate_text_tokens;
+use crate::chat::{ApiMessage, ApiRole};
 
 /// Max chars per tool result in API history (UI may show more).
 pub(crate) const TOOL_API_MAX: usize = 6_144;
@@ -175,7 +175,11 @@ pub(crate) fn turn_digest_fact(turn: &[ApiMessage]) -> String {
         let slim = super::slim_stored_user_content(&ask);
         let long = slim.chars().count() > DIGEST_ASK_MAX;
         let ask: String = slim.chars().take(DIGEST_ASK_MAX).collect();
-        out.push_str(&format!("- asked: \"{}\"{}", ask.trim_end(), if long { "…" } else { "" }));
+        out.push_str(&format!(
+            "- asked: \"{}\"{}",
+            ask.trim_end(),
+            if long { "…" } else { "" }
+        ));
     }
     if let Some(did) = turn
         .iter()
@@ -272,10 +276,16 @@ mod tests {
 
         let n = compact_tool_call_args(&mut h, 6);
         assert_eq!(n, 1);
-        assert_eq!(h[1].tool_calls.as_ref().unwrap()[0].function.arguments, "{}");
+        assert_eq!(
+            h[1].tool_calls.as_ref().unwrap()[0].function.arguments,
+            "{}"
+        );
         // The call inside the recent window keeps its arguments.
         assert_eq!(
-            h[8].tool_calls.as_ref().unwrap()[0].function.arguments.len(),
+            h[8].tool_calls.as_ref().unwrap()[0]
+                .function
+                .arguments
+                .len(),
             10_000
         );
     }
@@ -289,7 +299,10 @@ mod tests {
         ];
         assert_eq!(compact_tool_call_args(&mut h, 6), 0);
         assert_eq!(
-            h[1].tool_calls.as_ref().unwrap()[0].function.arguments.len(),
+            h[1].tool_calls.as_ref().unwrap()[0]
+                .function
+                .arguments
+                .len(),
             10_000
         );
     }
@@ -332,7 +345,10 @@ mod tests {
         ];
         assert_eq!(oldest_turn_range(&h), Some((1, 3)));
         // No user messages at all / only the in-flight turn.
-        let empty = vec![ApiMessage::system("s"), ApiMessage::tool_result("t", "x", "r")];
+        let empty = vec![
+            ApiMessage::system("s"),
+            ApiMessage::tool_result("t", "x", "r"),
+        ];
         assert_eq!(oldest_turn_range(&empty), None);
         let in_flight = vec![ApiMessage::system("s"), ApiMessage::user("only")];
         assert_eq!(oldest_turn_range(&in_flight), None);
@@ -343,7 +359,11 @@ mod tests {
         let mut h = vec![ApiMessage::system("s")];
         for i in 0..5 {
             // 4000 chars ≈ 1000 est tokens per result.
-            h.push(ApiMessage::tool_result(format!("t{i}"), "read_file", "x".repeat(4000)));
+            h.push(ApiMessage::tool_result(
+                format!("t{i}"),
+                "read_file",
+                "x".repeat(4000),
+            ));
         }
         assert_eq!(keep_recent_tool_count(&h, 2_500), 3);
         assert_eq!(keep_recent_tool_count(&h, 100_000), 5);
@@ -372,7 +392,10 @@ mod tests {
         let tool = ApiMessage::tool_result("t", "write_file", "wrote");
         let fact = turn_digest_fact(&[user, asst_call, tool]);
         assert!(fact.contains("- asked: \"fix the parser\""), "{fact}");
-        assert!(!fact.contains("attached"), "attachment blocks stripped: {fact}");
+        assert!(
+            !fact.contains("attached"),
+            "attachment blocks stripped: {fact}"
+        );
         assert!(fact.contains("did: \"rewrote the tokenizer\""), "{fact}");
         assert!(fact.contains("(files: src/parse.rs)"), "{fact}");
     }
@@ -385,7 +408,10 @@ mod tests {
         ]);
         assert!(fact.contains("- asked: \"run the checks\""), "{fact}");
         assert!(!fact.contains("(files:"), "{fact}");
-        assert_eq!(turn_digest_fact(&[ApiMessage::tool_result("t", "x", "r")]), "");
+        assert_eq!(
+            turn_digest_fact(&[ApiMessage::tool_result("t", "x", "r")]),
+            ""
+        );
     }
 
     #[test]

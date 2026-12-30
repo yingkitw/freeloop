@@ -1,14 +1,14 @@
 mod app;
 mod clipboard;
+mod composer;
 mod editor;
-mod theme;
 mod highlight;
 mod info;
-mod run;
-mod composer;
 mod mentions;
+mod run;
 mod slash;
 mod text_width;
+mod theme;
 mod ui;
 
 pub use app::{
@@ -29,9 +29,7 @@ pub(crate) const MOUSE_OFF: &str = "\x1b[?1006l\x1b[?1002l\x1b[?1000l";
 /// escapes into the terminal.
 pub(crate) fn title_escape(dir: &std::path::Path, branch: Option<&str>, busy: bool) -> String {
     fn clean(s: &str) -> String {
-        s.chars()
-            .filter(|c| !c.is_control())
-            .collect::<String>()
+        s.chars().filter(|c| !c.is_control()).collect::<String>()
     }
     let base = dir
         .file_name()

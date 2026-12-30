@@ -4,10 +4,10 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use tokio::sync::watch;
 
-use super::http::{HttpRetryOptions, api_error_message, auth_headers, error_body_capped, post_json_with_retry};
-use crate::chat::{
-    ApiMessage, ApiRole, ChatRequest, FunctionCall, TokenUsage, ToolCall,
+use super::http::{
+    HttpRetryOptions, api_error_message, auth_headers, error_body_capped, post_json_with_retry,
 };
+use crate::chat::{ApiMessage, ApiRole, ChatRequest, FunctionCall, TokenUsage, ToolCall};
 
 #[derive(Debug, Default)]
 pub struct StreamAccumulator {
@@ -45,10 +45,11 @@ impl StreamAccumulator {
                 self.finish_reason = Some(reason);
             }
             if let Some(text) = choice.delta.content
-                && !text.is_empty() {
-                    self.content.push_str(&text);
-                    applied.push(StreamApply::ContentDelta(text));
-                }
+                && !text.is_empty()
+            {
+                self.content.push_str(&text);
+                applied.push(StreamApply::ContentDelta(text));
+            }
             for text in [choice.delta.reasoning_content, choice.delta.reasoning]
                 .into_iter()
                 .flatten()
@@ -72,13 +73,14 @@ impl StreamAccumulator {
                             slot.name = Some(name);
                         }
                         if let Some(args) = function.arguments
-                            && !args.is_empty() {
-                                slot.arguments.push_str(&args);
-                                applied.push(StreamApply::ToolArgumentsDelta {
-                                    index: part.index,
-                                    delta: args,
-                                });
-                            }
+                            && !args.is_empty()
+                        {
+                            slot.arguments.push_str(&args);
+                            applied.push(StreamApply::ToolArgumentsDelta {
+                                index: part.index,
+                                delta: args,
+                            });
+                        }
                     }
                 }
             }
@@ -91,7 +93,9 @@ impl StreamAccumulator {
             None
         } else {
             let mut calls: Vec<ToolCall> = self
-                .tool_parts.into_iter().map(|(index, p)| ToolCall {
+                .tool_parts
+                .into_iter()
+                .map(|(index, p)| ToolCall {
                     id: p.id.unwrap_or_else(|| format!("call_{index}")),
                     call_type: p.call_type.unwrap_or_else(|| "function".into()),
                     function: FunctionCall {
@@ -114,7 +118,7 @@ impl StreamAccumulator {
             tool_calls,
             tool_call_id: None,
             name: None,
-                    reasoning_content: None,
+            reasoning_content: None,
         }
     }
 }
@@ -125,7 +129,10 @@ pub enum StreamApply {
     /// Reasoning text (`reasoning_content`/`reasoning` delta fields) — the
     /// transcript shows it as a `[think]` block; it is not answer content.
     ReasoningDelta(String),
-    ToolArgumentsDelta { index: usize, delta: String },
+    ToolArgumentsDelta {
+        index: usize,
+        delta: String,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -315,14 +322,10 @@ mod tests {
     fn merges_content_deltas() {
         let mut acc = StreamAccumulator::default();
         let d1 = acc
-            .apply_chunk_json(
-                r#"{"choices":[{"delta":{"content":"Hel"},"finish_reason":null}]}"#,
-            )
+            .apply_chunk_json(r#"{"choices":[{"delta":{"content":"Hel"},"finish_reason":null}]}"#)
             .unwrap();
         let d2 = acc
-            .apply_chunk_json(
-                r#"{"choices":[{"delta":{"content":"lo"},"finish_reason":null}]}"#,
-            )
+            .apply_chunk_json(r#"{"choices":[{"delta":{"content":"lo"},"finish_reason":null}]}"#)
             .unwrap();
         assert_eq!(acc.content, "Hello");
         assert_eq!(d1.len(), 1);

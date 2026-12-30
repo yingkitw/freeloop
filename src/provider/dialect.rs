@@ -65,7 +65,11 @@ impl ThinkSplitter {
 
     fn drain(&mut self, emit: &mut dyn FnMut(StreamApply)) {
         loop {
-            let (tag, in_think) = if self.in_think { (CLOSE, false) } else { (OPEN, true) };
+            let (tag, in_think) = if self.in_think {
+                (CLOSE, false)
+            } else {
+                (OPEN, true)
+            };
             match self.buf.find(tag) {
                 Some(i) => {
                     self.emit_range(0, i, self.in_think, emit);
@@ -211,7 +215,9 @@ mod tests {
         let mut sp = ThinkSplitter::new();
         let mut out = Vec::new();
         for p in parts {
-            sp.push(StreamApply::ContentDelta(p.to_string()), &mut |a| out.push(a));
+            sp.push(StreamApply::ContentDelta(p.to_string()), &mut |a| {
+                out.push(a)
+            });
         }
         sp.finish(&mut |a| out.push(a));
         (out, sp.saw_think())
@@ -262,7 +268,10 @@ mod tests {
     fn splitter_unclosed_think_flushes_as_reasoning() {
         let (out, saw) = collect(&["<think>trailing thought"]);
         assert!(saw);
-        assert_eq!(out, vec![StreamApply::ReasoningDelta("trailing thought".into())]);
+        assert_eq!(
+            out,
+            vec![StreamApply::ReasoningDelta("trailing thought".into())]
+        );
         // Truncated opener at end-of-stream flushes as content — never a
         // dangling partial tag reaching the UI.
         let (out, _) = collect(&["text<thi"]);
@@ -309,10 +318,7 @@ mod tests {
             name: None,
             reasoning_content: None,
         };
-        ModelDialect {
-            inline_think: true,
-        }
-        .adapt(&mut msg);
+        ModelDialect { inline_think: true }.adapt(&mut msg);
         assert_eq!(msg.reasoning_content.as_deref(), Some("why"));
         assert_eq!(msg.text_content().as_deref(), Some("the answer"));
         // Field-based reasoning wins — content left alone.
@@ -321,10 +327,7 @@ mod tests {
             content: Some(serde_json::json!("<think>stay</think>")),
             ..ApiMessage::user("")
         };
-        ModelDialect {
-            inline_think: true,
-        }
-        .adapt(&mut msg2);
+        ModelDialect { inline_think: true }.adapt(&mut msg2);
         assert_eq!(msg2.text_content().as_deref(), Some("<think>stay</think>"));
         // Non-inline dialects never split.
         let mut msg3 = ApiMessage {

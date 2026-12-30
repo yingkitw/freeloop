@@ -60,12 +60,16 @@ pub fn sessions_dir() -> PathBuf {
 #[cfg(test)]
 fn test_sessions_dir() -> Option<PathBuf> {
     static TEST_DIR: OnceLock<PathBuf> = OnceLock::new();
-    Some(TEST_DIR.get_or_init(|| {
-        let d = std::env::temp_dir()
-            .join(format!("freeloop-lib-test-sessions-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&d);
-        d
-    }).clone())
+    Some(
+        TEST_DIR
+            .get_or_init(|| {
+                let d = std::env::temp_dir()
+                    .join(format!("freeloop-lib-test-sessions-{}", std::process::id()));
+                let _ = std::fs::create_dir_all(&d);
+                d
+            })
+            .clone(),
+    )
 }
 
 pub fn session_path(workdir: &Path) -> PathBuf {
@@ -128,10 +132,7 @@ fn load_file(path: &Path, workdir: &Path) -> Result<Option<SessionFile>> {
     let current = workdir
         .canonicalize()
         .unwrap_or_else(|_| workdir.to_path_buf());
-    let saved = file
-        .workdir
-        .canonicalize()
-        .unwrap_or(file.workdir.clone());
+    let saved = file.workdir.canonicalize().unwrap_or(file.workdir.clone());
     if saved != current {
         return Ok(None);
     }
@@ -340,7 +341,10 @@ mod tests {
         // A dead pid's lease is stale — replaced silently, and the file now
         // holds our pid.
         fs::write(&lease, format!("{}\n", child.id())).unwrap();
-        assert!(acquire_lease(&wd).is_none(), "stale lease takes over silently");
+        assert!(
+            acquire_lease(&wd).is_none(),
+            "stale lease takes over silently"
+        );
         let now = fs::read_to_string(&lease).unwrap();
         assert_eq!(now.trim(), std::process::id().to_string());
 

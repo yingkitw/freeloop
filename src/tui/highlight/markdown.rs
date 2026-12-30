@@ -107,10 +107,7 @@ pub(crate) fn render_markdown(content: &str, width: usize, base: Style) -> Vec<L
                 out.strike_depth = out.strike_depth.saturating_sub(1);
             }
             Event::Code(code) => {
-                out.push_span(Span::styled(
-                    format!("`{code}`"),
-                    theme::inline_code(),
-                ));
+                out.push_span(Span::styled(format!("`{code}`"), theme::inline_code()));
             }
             Event::Start(Tag::Link { .. }) => in_link = true,
             Event::End(TagEnd::Link) => in_link = false,
@@ -244,14 +241,14 @@ impl MdLines {
         }
         if let Some(last) = self.para_spans.last_mut()
             && last.style == span.style
-                && !span.content.starts_with('\n')
-                && !last.content.ends_with('\n')
-            {
-                let mut merged = last.content.to_string();
-                merged.push_str(&span.content);
-                last.content = merged.into();
-                return;
-            }
+            && !span.content.starts_with('\n')
+            && !last.content.ends_with('\n')
+        {
+            let mut merged = last.content.to_string();
+            merged.push_str(&span.content);
+            last.content = merged.into();
+            return;
+        }
         self.para_spans.push(span);
     }
 
@@ -267,10 +264,7 @@ impl MdLines {
         if self.blockquote_depth > 0 {
             spans.insert(
                 0,
-                Span::styled(
-                    "▏ ",
-                    Style::default().fg(theme::active().border),
-                ),
+                Span::styled("▏ ", Style::default().fg(theme::active().border)),
             );
         }
         spans.append(&mut self.para_spans);
@@ -292,9 +286,7 @@ impl MdLines {
             HeadingLevel::H3 => "  ",
             _ => "    ",
         };
-        let mut style = Style::default()
-            .fg(color)
-            .add_modifier(Modifier::BOLD);
+        let mut style = Style::default().fg(color).add_modifier(Modifier::BOLD);
         if level == HeadingLevel::H1 {
             style = style.add_modifier(Modifier::UNDERLINED);
         }
@@ -353,12 +345,18 @@ impl MdLines {
         let mut widths = vec![2usize; cols];
         for row in &rows {
             for (i, cell) in row.iter().enumerate() {
-                widths[i] = widths[i].max(crate::tui::text_width::display_width(cell).min(per_col_cap));
+                widths[i] =
+                    widths[i].max(crate::tui::text_width::display_width(cell).min(per_col_cap));
             }
         }
         // If equal caps still exceed `avail`, trim widest columns round-robin.
         while widths.iter().sum::<usize>() > avail {
-            if let Some((i, _)) = widths.iter().enumerate().filter(|(_, w)| **w > 2).max_by_key(|(_, w)| **w) {
+            if let Some((i, _)) = widths
+                .iter()
+                .enumerate()
+                .filter(|(_, w)| **w > 2)
+                .max_by_key(|(_, w)| **w)
+            {
                 widths[i] -= 1;
             } else {
                 break;
@@ -376,10 +374,8 @@ impl MdLines {
                     pad_display_cell(text, widths[i])
                 })
                 .collect();
-            self.out.push(Line::styled(
-                format!("│ {} │", cells.join(" │ ")),
-                style,
-            ));
+            self.out
+                .push(Line::styled(format!("│ {} │", cells.join(" │ ")), style));
         }
         self.out.push(Line::from(""));
     }
@@ -387,8 +383,7 @@ impl MdLines {
     fn push_code_block(&mut self, lang: &str, code: &str) {
         let lang_key = normalize_lang(lang);
         if lang_key == "mermaid" {
-            self.out
-                .extend(mermaid::render_mermaid(code, self.width));
+            self.out.extend(mermaid::render_mermaid(code, self.width));
             return;
         }
         let header = if lang_key.is_empty() {
@@ -400,7 +395,8 @@ impl MdLines {
             format!("── {header} ──"),
             theme::fence_header(),
         )));
-        self.out.extend(code_block_lines(code, &lang_key, self.width));
+        self.out
+            .extend(code_block_lines(code, &lang_key, self.width));
         self.out.push(Line::from(""));
     }
 }

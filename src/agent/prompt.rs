@@ -59,7 +59,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("AGENTS.md"), "always run clippy").unwrap();
-        let p = system_prompt(&dir, &ShellPolicy::default(), &SkillCatalog::default(), false, &[]);
+        let p = system_prompt(
+            &dir,
+            &ShellPolicy::default(),
+            &SkillCatalog::default(),
+            false,
+            &[],
+        );
         assert!(p.contains("always run clippy"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -71,7 +77,13 @@ mod tests {
         let dir = std::env::temp_dir().join("freeloop-prompt-fences");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let p = system_prompt(&dir, &ShellPolicy::default(), &SkillCatalog::default(), false, &[]);
+        let p = system_prompt(
+            &dir,
+            &ShellPolicy::default(),
+            &SkillCatalog::default(),
+            false,
+            &[],
+        );
         assert!(
             p.contains("Tag every code fence in replies with its language")
                 && p.contains("```text"),
@@ -88,7 +100,13 @@ mod tests {
         let dir = std::env::temp_dir().join("freeloop-prompt-scope");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let p = system_prompt(&dir, &ShellPolicy::default(), &SkillCatalog::default(), false, &[]);
+        let p = system_prompt(
+            &dir,
+            &ShellPolicy::default(),
+            &SkillCatalog::default(),
+            false,
+            &[],
+        );
         assert!(
             p.contains("If a task mentions several behaviors or requirements, address every one")
                 && p.contains("re-check your changes against the full task text before finishing"),

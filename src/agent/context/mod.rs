@@ -356,7 +356,11 @@ impl Agent {
             out.push_str(&format!(
                 "\ndigest: {} entr{} · ~{}k est on the wire",
                 self.digest_facts.len(),
-                if self.digest_facts.len() == 1 { "y" } else { "ies" },
+                if self.digest_facts.len() == 1 {
+                    "y"
+                } else {
+                    "ies"
+                },
                 chars / 4 / 1_000 + 1,
             ));
         }
@@ -620,8 +624,8 @@ mod tests {
     /// keep both the message count and the raw estimate bounded.
     #[test]
     fn repeated_auto_compact_never_grows_history() {
-        use crate::chat::{ApiRole, FunctionCall, ToolCall};
         use crate::agent::context::tokens::estimate_context_tokens;
+        use crate::chat::{ApiRole, FunctionCall, ToolCall};
         let mut a = agent();
         assert_eq!(a.api_history[0].role, ApiRole::System);
         for i in 0..40 {
@@ -629,8 +633,10 @@ mod tests {
             // and an oversized tool result (past the 6 KiB tool cap), plus fat
             // user text that stubbing can't shrink — so whole-turn drops (the
             // digest path) genuinely run too.
-            a.api_history
-                .push(ApiMessage::user(format!("turn {i}: {}", "u".repeat(40_000))));
+            a.api_history.push(ApiMessage::user(format!(
+                "turn {i}: {}",
+                "u".repeat(40_000)
+            )));
             a.api_history.push(ApiMessage {
                 role: ApiRole::Assistant,
                 content: None,
@@ -675,8 +681,7 @@ mod tests {
         // bounded — it never grows with the number of compactions.
         assert!(!a.digest_facts.is_empty(), "drops fold into the digest");
         assert!(
-            super::render_digest(&a.digest_facts).chars().count()
-                <= super::DIGEST_MAX_CHARS,
+            super::render_digest(&a.digest_facts).chars().count() <= super::DIGEST_MAX_CHARS,
             "digest escaped its cap"
         );
         // Old stubs are idempotent — old tool bodies are exactly the stub,
@@ -734,7 +739,11 @@ mod tests {
         let b = super::budgets_for_window(window);
         assert_eq!(b.wire_tokens, 1_048_576 - super::WINDOW_RESERVE_TOKENS);
         assert_eq!(b.wire_turns, super::WINDOW_TURN_BACKSTOP);
-        assert_ne!(b, super::budgets_for_window(None), "must not use the fallback");
+        assert_ne!(
+            b,
+            super::budgets_for_window(None),
+            "must not use the fallback"
+        );
     }
 
     #[test]
@@ -743,8 +752,10 @@ mod tests {
         // Fat *user* text — stubbing cannot shrink it, so whole-turn drops
         // (the digest path) must kick in.
         for i in 0..14 {
-            a.api_history
-                .push(ApiMessage::user(format!("task {i}: fix bug {i}\n{}", "d".repeat(30_000))));
+            a.api_history.push(ApiMessage::user(format!(
+                "task {i}: fix bug {i}\n{}",
+                "d".repeat(30_000)
+            )));
             a.api_history.push(ApiMessage::tool_result(
                 format!("t{i}"),
                 "write_file",
@@ -752,7 +763,10 @@ mod tests {
             ));
         }
         a.auto_compact_context();
-        assert!(!a.digest_facts.is_empty(), "dropped turns fold into the digest");
+        assert!(
+            !a.digest_facts.is_empty(),
+            "dropped turns fold into the digest"
+        );
         assert!(
             a.digest_facts.iter().any(|f| f.contains("task 0:")),
             "oldest dropped turn recorded: {:?}",
@@ -762,12 +776,13 @@ mod tests {
         assert!(!a.api_history[0].text_content().unwrap().contains("digest"));
         // The in-flight turn and system prompt survive.
         assert_eq!(a.api_history[0].role, ApiRole::System);
-        assert!(a
-            .api_history
-            .iter()
-            .filter(|m| m.role == ApiRole::User)
-            .count()
-            >= 1);
+        assert!(
+            a.api_history
+                .iter()
+                .filter(|m| m.role == ApiRole::User)
+                .count()
+                >= 1
+        );
     }
 
     #[test]
@@ -775,8 +790,10 @@ mod tests {
         use crate::agent::context::tokens::estimate_context_tokens;
         let mut a = agent(); // unknown model → wire budget 48k est
         for i in 0..14 {
-            a.api_history
-                .push(ApiMessage::user(format!("task {i}: fix bug {i}\n{}", "d".repeat(24_000))));
+            a.api_history.push(ApiMessage::user(format!(
+                "task {i}: fix bug {i}\n{}",
+                "d".repeat(24_000)
+            )));
             a.api_history.push(ApiMessage::tool_result(
                 format!("t{i}"),
                 "write_file",
@@ -835,7 +852,8 @@ mod tests {
         assert_eq!(a.digest_facts.len(), 1);
         assert!(a.digest_facts[0].ends_with(super::DIGEST_TRUNCATED));
         assert!(
-            a.digest_facts[0].chars().count() <= super::DIGEST_MAX_CHARS + super::DIGEST_TRUNCATED.len()
+            a.digest_facts[0].chars().count()
+                <= super::DIGEST_MAX_CHARS + super::DIGEST_TRUNCATED.len()
         );
     }
 }

@@ -31,7 +31,8 @@ fn desired_input_rows(app: &App, width: u16, term_height: u16) -> u16 {
         .map(|row| {
             let clean = chrome::sanitize_row(row);
             let cells = crate::tui::text_width::display_width(&clean);
-            (cells / inner_w) + usize::from(!cells.is_multiple_of(inner_w)).max(usize::from(cells == 0))
+            (cells / inner_w)
+                + usize::from(!cells.is_multiple_of(inner_w)).max(usize::from(cells == 0))
         })
         .sum();
     (wrapped_rows as u16).clamp(3, (term_height / 3).max(3))
@@ -80,7 +81,10 @@ pub fn draw(frame: &mut Frame, app: &mut App, agent: &Agent) {
         chrome::draw_status(frame, chunks[3], app, agent, header_rows > 0);
     }
 
-    if app.state == RunState::Ready && app.pending_write_approval.is_none() && app.pending_approval.is_none() {
+    if app.state == RunState::Ready
+        && app.pending_write_approval.is_none()
+        && app.pending_approval.is_none()
+    {
         chrome::place_input_cursor(frame, input_area, app);
     }
 }
@@ -102,10 +106,10 @@ mod tests {
 
     fn fixture() -> (App, Agent) {
         let app = App::new(AppConfig {
-                               model: "m".into(),
-                               workdir: PathBuf::from("/tmp/myproj"),
-                               ..AppConfig::test()
-                           });
+            model: "m".into(),
+            workdir: PathBuf::from("/tmp/myproj"),
+            ..AppConfig::test()
+        });
         let agent = Agent::new(
             LlmClient::new("http://127.0.0.1".into(), "k".into(), "m".into()),
             Arc::from(PathBuf::from("/tmp/myproj").as_path()),
@@ -133,8 +137,6 @@ mod tests {
         buffer_text(&term)
     }
 
-
-
     #[test]
     fn input_box_survives_short_terminals_in_every_state() {
         // The constraint-solver bug: Min(3) won over the fixed input block on
@@ -144,7 +146,10 @@ mod tests {
             // count affordance renders in the title.
             let (mut app, agent) = fixture();
             app.state = crate::tui::app::RunState::Busy;
-            app.queued.lock().unwrap().push_back(crate::agent::QueuedLine::steer("steer line"));
+            app.queued
+                .lock()
+                .unwrap()
+                .push_back(crate::agent::QueuedLine::steer("steer line"));
             let text = draw_text(&mut app, &agent, 80, h);
             assert!(
                 text.contains("1 queued · Enter steers"),
@@ -194,7 +199,10 @@ mod tests {
         // copy used to say "tool detail" only, hiding the think-row toggle.
         let (mut app, agent) = fixture();
         let text = draw_text(&mut app, &agent, 80, 24);
-        assert!(text.contains("expands detail"), "generic expand hint:\n{text}");
+        assert!(
+            text.contains("expands detail"),
+            "generic expand hint:\n{text}"
+        );
     }
 
     #[test]
@@ -234,13 +242,22 @@ mod tests {
                         diff,
                     }),
                 },
-                WritePreview { label: "src/b.rs".into(), content: None },
+                WritePreview {
+                    label: "src/b.rs".into(),
+                    content: None,
+                },
             ],
             reply: tx,
         });
         let text = draw_text(&mut app, &agent, 80, 24);
-        assert!(text.contains("src/a.rs (+1 −0)"), "file count line missing:\n{text}");
-        assert!(text.contains("src/b.rs"), "preview-less file missing:\n{text}");
+        assert!(
+            text.contains("src/a.rs (+1 −0)"),
+            "file count line missing:\n{text}"
+        );
+        assert!(
+            text.contains("src/b.rs"),
+            "preview-less file missing:\n{text}"
+        );
         assert!(text.contains("+added line"), "diff body missing:\n{text}");
     }
 
@@ -260,11 +277,20 @@ mod tests {
             reply: tx,
         });
         let text = draw_text(&mut app, &agent, 80, 24);
-        assert!(text.contains("cargo test"), "first command missing:\n{text}");
+        assert!(
+            text.contains("cargo test"),
+            "first command missing:\n{text}"
+        );
         // The block fits 3 rows: 2 commands + the overflow summary — the
         // summary must be visible, not clipped off as a 4th row.
-        assert!(text.contains("+3 more"), "overflow summary missing:\n{text}");
-        assert!(!text.contains("pwd"), "5th command must be summarized away:\n{text}");
+        assert!(
+            text.contains("+3 more"),
+            "overflow summary missing:\n{text}"
+        );
+        assert!(
+            !text.contains("pwd"),
+            "5th command must be summarized away:\n{text}"
+        );
     }
 
     #[test]
@@ -288,7 +314,10 @@ mod tests {
         msg.pending = true;
         agent.push_ui_message(msg);
         let text = draw_text(&mut app, &agent, 80, 30);
-        assert!(text.contains("myproj:main"), "branch header missing:\n{text}");
+        assert!(
+            text.contains("myproj:main"),
+            "branch header missing:\n{text}"
+        );
         assert!(text.contains("running"), "pending row missing:\n{text}");
     }
 
@@ -319,13 +348,19 @@ mod tests {
         agent.changed_files.insert("src/b.rs".into());
         agent.turn_skills = vec!["lean".into()];
         let text = draw_text(&mut app, &agent, 100, 24);
-        assert!(text.contains("Δ src/a.rs, src/b.rs"), "files missing:\n{text}");
+        assert!(
+            text.contains("Δ src/a.rs, src/b.rs"),
+            "files missing:\n{text}"
+        );
         assert!(text.contains("$lean"), "skill missing:\n{text}");
 
         // Busy keeps the same indicators next to the progress label.
         app.set_busy();
         let busy = draw_text(&mut app, &agent, 100, 24);
-        assert!(busy.contains("Δ") && busy.contains("$lean"), "busy:\n{busy}");
+        assert!(
+            busy.contains("Δ") && busy.contains("$lean"),
+            "busy:\n{busy}"
+        );
     }
 
     #[test]
@@ -360,15 +395,24 @@ mod tests {
         let (mut app, agent) = fixture();
         let big = draw_text(&mut app, &agent, 100, 24);
         assert_eq!(big.matches("ctx").count(), 1, "duplicated gauge:\n{big}");
-        assert!(big.contains("ctx est"), "header must keep the full label:\n{big}");
+        assert!(
+            big.contains("ctx est"),
+            "header must keep the full label:\n{big}"
+        );
 
         // Header hidden (< 8 rows) but status still drawn (>= 6) → the gauge
         // moves to the status bar so this layout doesn't lose it. (Below 6
         // rows neither chrome row exists — nothing fits, unchanged behavior.)
         let small = draw_text(&mut app, &agent, 60, 7);
-        assert!(!small.contains("freeloop"), "header expected hidden:\n{small}");
+        assert!(
+            !small.contains("freeloop"),
+            "header expected hidden:\n{small}"
+        );
         assert_eq!(small.matches("ctx").count(), 1, "gauge lost:\n{small}");
-        assert!(!small.contains("ctx est"), "status uses the compact label:\n{small}");
+        assert!(
+            !small.contains("ctx est"),
+            "status uses the compact label:\n{small}"
+        );
     }
 
     #[test]
@@ -382,10 +426,13 @@ mod tests {
         app.set_busy();
         app.status = "streaming".into();
         app.stream_chars = 42;
-        app.queued.lock().unwrap().push_back(crate::agent::QueuedLine {
-            text: "next".into(),
-            pipeline: false,
-        });
+        app.queued
+            .lock()
+            .unwrap()
+            .push_back(crate::agent::QueuedLine {
+                text: "next".into(),
+                pipeline: false,
+            });
         let text = draw_text(&mut app, &agent, 110, 24);
         let spinners = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
             .iter()
@@ -409,7 +456,10 @@ mod tests {
         );
         // The state word stays in the header, without the animation.
         assert!(text.contains("busy"), "header state word missing:\n{text}");
-        assert!(text.contains("Esc or Ctrl+C stop"), "stop hint missing:\n{text}");
+        assert!(
+            text.contains("Esc or Ctrl+C stop"),
+            "stop hint missing:\n{text}"
+        );
     }
 
     #[test]
@@ -419,7 +469,10 @@ mod tests {
         let (mut app, agent) = fixture();
         app.set_error_status("api 500: blew up".into());
         let text = draw_text(&mut app, &agent, 100, 24);
-        assert!(text.contains("api 500: blew up"), "error text missing:\n{text}");
+        assert!(
+            text.contains("api 500: blew up"),
+            "error text missing:\n{text}"
+        );
         assert!(text.contains("ctx"), "ctx indicator missing:\n{text}");
     }
 
@@ -537,11 +590,17 @@ mod tests {
         term.resize(Rect::new(0, 0, 36, 8)).unwrap();
         term.draw(|f| super::draw(f, &mut app, &agent)).unwrap();
         let small = buffer_text(&term);
-        assert!(small.contains("freeloop"), "compact header missing:\n{small}");
+        assert!(
+            small.contains("freeloop"),
+            "compact header missing:\n{small}"
+        );
         term.resize(Rect::new(0, 0, 140, 45)).unwrap();
         term.draw(|f| super::draw(f, &mut app, &agent)).unwrap();
         let large = buffer_text(&term);
-        assert!(large.contains("path: /tmp/myproj"), "full header missing:\n{large}");
+        assert!(
+            large.contains("path: /tmp/myproj"),
+            "full header missing:\n{large}"
+        );
         assert!(large.contains("ctx"), "status ctx missing:\n{large}");
     }
 }

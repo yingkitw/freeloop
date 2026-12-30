@@ -28,27 +28,43 @@ pub struct Builtin {
 }
 
 const fn builtin(name: &'static str, description: &'static str) -> Builtin {
-    Builtin { name, description, prompt: false }
+    Builtin {
+        name,
+        description,
+        prompt: false,
+    }
 }
 
 /// Advertised after `session/new` alongside `.claude/commands/*.md` commands.
 /// Keep sorted by name; every non-prompt entry must have an arm in [`run`] —
 /// `carried_builtins_are_sorted_and_dispatchable` enforces it.
 pub const BUILTINS: &[Builtin] = &[
-    builtin("clear", "wipe the agent's context — next prompt starts fresh"),
+    builtin(
+        "clear",
+        "wipe the agent's context — next prompt starts fresh",
+    ),
     builtin("compact", "shrink context by dropping older tool results"),
     builtin("context", "context window report"),
     builtin("cwd", "show the session's working directory"),
     builtin("diff", "summarize file changes made this session"),
     builtin("doctor", "run local environment checks"),
-    builtin("fork", "checkpoint this session as a named fork (/fork [name])"),
+    builtin(
+        "fork",
+        "checkpoint this session as a named fork (/fork [name])",
+    ),
     Builtin {
         name: "init",
         description: "draft AGENTS.md for this project",
         prompt: true,
     },
-    builtin("memory", "remember/search/delete project or global memories"),
-    builtin("model", "show or switch the model (/model [name|provider [name]])"),
+    builtin(
+        "memory",
+        "remember/search/delete project or global memories",
+    ),
+    builtin(
+        "model",
+        "show or switch the model (/model [name|provider [name]])",
+    ),
     Builtin {
         name: "review",
         description: "read-only review of session file changes (one plan-mode turn)",
@@ -57,7 +73,10 @@ pub const BUILTINS: &[Builtin] = &[
     builtin("skills", "list installed skills ($id to invoke)"),
     builtin("status", "session + context summary"),
     builtin("todo", "dump the session todo list"),
-    builtin("undo", "restore files edited on the last turn from .freeloop/backups"),
+    builtin(
+        "undo",
+        "restore files edited on the last turn from .freeloop/backups",
+    ),
 ];
 
 /// `/name …` prompt → the carried built-in (if any) plus its raw args.
@@ -127,8 +146,7 @@ pub async fn run(b: &Builtin, args: &str, ctx: Ctx<'_>) -> Result<String> {
         }
         "undo" => {
             let agent = ctx.agent.lock().await;
-            crate::session::undo_last_turn(ctx.workdir, &agent.ui_messages())?
-                .join("\n")
+            crate::session::undo_last_turn(ctx.workdir, &agent.ui_messages())?.join("\n")
         }
         "fork" => {
             let name = args.split_whitespace().next().unwrap_or("fork");
@@ -139,11 +157,8 @@ pub async fn run(b: &Builtin, args: &str, ctx: Ctx<'_>) -> Result<String> {
         }
         "model" => model_cmd(args, &ctx).await?,
         "memory" => {
-            let (text, mutated) = crate::memory::command(
-                args,
-                ctx.workdir,
-                &crate::paths::home_dir(),
-            )?;
+            let (text, mutated) =
+                crate::memory::command(args, ctx.workdir, &crate::paths::home_dir())?;
             if mutated {
                 ctx.agent.lock().await.refresh_system_prompt();
             }
@@ -191,7 +206,10 @@ async fn session_summary(ctx: &Ctx<'_>, tag: &str) -> Result<String> {
             String::new()
         };
         let names = names.join(", ");
-        text.push_str(&format!("\nfiles changed: {} ({names}{suffix})", changed.len()));
+        text.push_str(&format!(
+            "\nfiles changed: {} ({names}{suffix})",
+            changed.len()
+        ));
     }
     Ok(text)
 }
@@ -212,7 +230,11 @@ async fn skills_text(ctx: &Ctx<'_>) -> Result<String> {
         .collect();
     let total = lines.len();
     lines.truncate(24);
-    let extra = if total > 24 { "\n  … (use /skills after adding more)" } else { "" };
+    let extra = if total > 24 {
+        "\n  … (use /skills after adding more)"
+    } else {
+        ""
+    };
     Ok(format!(
         "{total} skill(s). Invoke with $id on your message:\n{}{extra}",
         lines.join("\n")
@@ -265,11 +287,14 @@ async fn model_cmd(args: &str, ctx: &Ctx<'_>) -> Result<String> {
         )?,
         None => model_switch(cfg.provider, first, &cfg)?,
     };
-    ctx.agent.lock().await.set_client(crate::provider::LlmClient::new(
-        switch.base_url.clone(),
-        switch.api_key.clone(),
-        switch.model.clone(),
-    ));
+    ctx.agent
+        .lock()
+        .await
+        .set_client(crate::provider::LlmClient::new(
+            switch.base_url.clone(),
+            switch.api_key.clone(),
+            switch.model.clone(),
+        ));
     let mut cfg = ctx.cfg.lock().await;
     cfg.provider = switch.provider;
     cfg.model = switch.model.clone();
@@ -326,11 +351,9 @@ mod tests {
     use super::*;
     use crate::config::AppConfig;
 
-    async fn test_ctx(
-        tag: &str,
-    ) -> (std::path::PathBuf, Arc<Mutex<AppConfig>>, Arc<Mutex<Agent>>) {
-        let dir = std::env::temp_dir()
-            .join(format!("freeloop-builtins-{tag}-{}", std::process::id()));
+    async fn test_ctx(tag: &str) -> (std::path::PathBuf, Arc<Mutex<AppConfig>>, Arc<Mutex<Agent>>) {
+        let dir =
+            std::env::temp_dir().join(format!("freeloop-builtins-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let cfg = Arc::new(Mutex::new(test_config()));
@@ -370,9 +393,18 @@ mod tests {
         assert!(dispatch("plain").is_none());
         assert!(dispatch("/init").is_none(), "/init is prompt expansion");
         assert!(dispatch("/review").is_none(), "/review is prompt expansion");
-        assert!(dispatch("/unknown").is_none(), "unknowns pass through to the model");
-        assert!(dispatch("/editor").is_none(), "TUI-only commands stay local");
-        assert!(dispatch("/export").is_none(), "TUI-only commands stay local");
+        assert!(
+            dispatch("/unknown").is_none(),
+            "unknowns pass through to the model"
+        );
+        assert!(
+            dispatch("/editor").is_none(),
+            "TUI-only commands stay local"
+        );
+        assert!(
+            dispatch("/export").is_none(),
+            "TUI-only commands stay local"
+        );
     }
 
     #[tokio::test]
@@ -381,7 +413,11 @@ mod tests {
         let reply = run(
             dispatch("/cwd").unwrap().0,
             "",
-            Ctx { agent: &agent, workdir: &dir, cfg: &cfg },
+            Ctx {
+                agent: &agent,
+                workdir: &dir,
+                cfg: &cfg,
+            },
         )
         .await
         .unwrap();
@@ -390,7 +426,11 @@ mod tests {
         let reply = run(
             dispatch("/status").unwrap().0,
             "",
-            Ctx { agent: &agent, workdir: &dir, cfg: &cfg },
+            Ctx {
+                agent: &agent,
+                workdir: &dir,
+                cfg: &cfg,
+            },
         )
         .await
         .unwrap();
@@ -404,7 +444,11 @@ mod tests {
         let reply = run(
             dispatch("/model").unwrap().0,
             "",
-            Ctx { agent: &agent, workdir: &dir, cfg: &cfg },
+            Ctx {
+                agent: &agent,
+                workdir: &dir,
+                cfg: &cfg,
+            },
         )
         .await
         .unwrap();
@@ -418,9 +462,17 @@ mod tests {
         let b = |n: &str| dispatch(&format!("/{n}")).unwrap().0;
 
         // Bare: nothing to compact on a fresh session.
-        let reply = run(b("compact"), "", Ctx { agent: &agent, workdir: &dir, cfg: &cfg })
-            .await
-            .unwrap();
+        let reply = run(
+            b("compact"),
+            "",
+            Ctx {
+                agent: &agent,
+                workdir: &dir,
+                cfg: &cfg,
+            },
+        )
+        .await
+        .unwrap();
         assert!(reply.contains("nothing to compact"), "{reply}");
 
         // Bare: stubs after pushing fat tool results.
@@ -431,16 +483,28 @@ mod tests {
                 "x".repeat(400),
             ));
         }
-        let reply = run(b("compact"), "", Ctx { agent: &agent, workdir: &dir, cfg: &cfg })
-            .await
-            .unwrap();
+        let reply = run(
+            b("compact"),
+            "",
+            Ctx {
+                agent: &agent,
+                workdir: &dir,
+                cfg: &cfg,
+            },
+        )
+        .await
+        .unwrap();
         assert!(reply.contains("compacted"), "{reply}");
 
         // Focus with no digest yet — says so and queues nothing.
         let reply = run(
             b("compact"),
             "the parser thread",
-            Ctx { agent: &agent, workdir: &dir, cfg: &cfg },
+            Ctx {
+                agent: &agent,
+                workdir: &dir,
+                cfg: &cfg,
+            },
         )
         .await
         .unwrap();
@@ -455,7 +519,11 @@ mod tests {
         let reply = run(
             b("compact"),
             "the parser thread",
-            Ctx { agent: &agent, workdir: &dir, cfg: &cfg },
+            Ctx {
+                agent: &agent,
+                workdir: &dir,
+                cfg: &cfg,
+            },
         )
         .await
         .unwrap();
@@ -473,18 +541,30 @@ mod tests {
         let reply = run(
             b("clear"),
             "",
-            Ctx { agent: &agent, workdir: &dir, cfg: &cfg },
+            Ctx {
+                agent: &agent,
+                workdir: &dir,
+                cfg: &cfg,
+            },
         )
         .await
         .unwrap();
         assert!(reply.contains("context cleared"), "{reply}");
-        assert_eq!(agent.lock().await.api_context_len(), 1, "history reset to the prompt");
+        assert_eq!(
+            agent.lock().await.api_context_len(),
+            1,
+            "history reset to the prompt"
+        );
 
         // Memory add/list round-trip through the global store.
         let reply = run(
             b("memory"),
             "add test-note remember this",
-            Ctx { agent: &agent, workdir: &dir, cfg: &cfg },
+            Ctx {
+                agent: &agent,
+                workdir: &dir,
+                cfg: &cfg,
+            },
         )
         .await
         .unwrap();
@@ -492,7 +572,11 @@ mod tests {
         let reply = run(
             b("memory"),
             "list",
-            Ctx { agent: &agent, workdir: &dir, cfg: &cfg },
+            Ctx {
+                agent: &agent,
+                workdir: &dir,
+                cfg: &cfg,
+            },
         )
         .await
         .unwrap();

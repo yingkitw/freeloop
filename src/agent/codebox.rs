@@ -26,7 +26,12 @@ fn codebox_bin() -> Option<PathBuf> {
         })
         .unwrap_or_default();
     if let Some(home) = std::env::var_os("HOME") {
-        candidates.push(PathBuf::from(home).join(".cargo").join("bin").join("codebox"));
+        candidates.push(
+            PathBuf::from(home)
+                .join(".cargo")
+                .join("bin")
+                .join("codebox"),
+        );
     }
     candidates.into_iter().find(|p| is_executable(p))
 }
@@ -140,7 +145,11 @@ mod tests {
         assert!(base_name(&"x".repeat(200)).len() <= 4 + 24);
         // Never starts with '-' or '.' — codebox rejects those.
         assert!(!base_name("-.-.-").starts_with("sub--"));
-        assert!(base_name("-.-.-").chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+        assert!(
+            base_name("-.-.-")
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        );
     }
 
     /// Real roundtrip: temp git repo → `codebox new` → write → `apply --delete`.
@@ -184,7 +193,10 @@ mod tests {
         std::fs::write(sb.path.join("feat.txt"), "done\n").unwrap();
 
         let out = apply(&dir, &sb.name).expect("apply sandbox");
-        assert!(dir.join("feat.txt").exists(), "merge must land feat.txt: {out}");
+        assert!(
+            dir.join("feat.txt").exists(),
+            "merge must land feat.txt: {out}"
+        );
         assert!(!sb.path.exists(), "--delete must remove the worktree");
         let _ = std::fs::remove_dir_all(dir.parent().unwrap().join(format!(
             "{}-sandboxes",

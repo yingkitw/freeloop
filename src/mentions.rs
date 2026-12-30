@@ -73,8 +73,7 @@ pub fn api_user_content(workdir: &Path, composer: &str, roots: &[std::path::Path
         let size = file.metadata().map(|m| m.len() as usize).unwrap_or(0);
         use std::io::Read;
         let mut data = Vec::new();
-        if file.take(cap as u64).read_to_end(&mut data).is_err()
-        {
+        if file.take(cap as u64).read_to_end(&mut data).is_err() {
             continue;
         }
         let body = String::from_utf8_lossy(&data);
@@ -135,7 +134,10 @@ mod tests {
             &format!("check @{}", root.join("shared.rs").display()),
             &[],
         );
-        assert!(!api.contains("pub fn s"), "no-root mention must skip: {api}");
+        assert!(
+            !api.contains("pub fn s"),
+            "no-root mention must skip: {api}"
+        );
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&root);
     }

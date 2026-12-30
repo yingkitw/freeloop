@@ -175,9 +175,7 @@ pub(crate) fn handle_crossterm_event(
                 MouseEventKind::ScrollUp => app.scroll_up(3),
                 MouseEventKind::ScrollDown => app.scroll_down(3),
                 MouseEventKind::Down(MouseButton::Left) => {
-                    if let Some(idx) =
-                        app.tool_msg_at_transcript_click(mouse.column, mouse.row)
-                    {
+                    if let Some(idx) = app.tool_msg_at_transcript_click(mouse.column, mouse.row) {
                         app.toggle_row_expand(idx);
                     }
                 }
@@ -505,11 +503,13 @@ mod tests {
         assert!(line.pipeline, "`+` prefix must pipeline, not steer");
         assert_eq!(line.text, "follow up after", "marker stripped");
         // The pipelined note reached the transcript (not the steering note).
-        assert!(agent
-            .blocking_lock()
-            .ui_messages()
-            .iter()
-            .any(|m| m.content.contains("pipelined (1)")));
+        assert!(
+            agent
+                .blocking_lock()
+                .ui_messages()
+                .iter()
+                .any(|m| m.content.contains("pipelined (1)"))
+        );
     }
 
     #[test]
@@ -604,14 +604,7 @@ mod tests {
         code: KeyCode,
         mods: KeyModifiers,
     ) -> InputAction {
-        handle_key(
-            KeyEvent::new(code, mods),
-            agent,
-            app,
-            cancel_tx,
-            kick_tx,
-        )
-        .unwrap()
+        handle_key(KeyEvent::new(code, mods), agent, app, cancel_tx, kick_tx).unwrap()
     }
 
     #[test]
@@ -622,11 +615,36 @@ mod tests {
         // alive or `watch` drops the send (the real TUI holds one in the
         // background turn task).
         for (code, mods, want, stops) in [
-            (KeyCode::Char('y'), KeyModifiers::NONE, crate::tui::WriteVerdict::Once, false),
-            (KeyCode::Char('a'), KeyModifiers::NONE, crate::tui::WriteVerdict::Always, false),
-            (KeyCode::Char('n'), KeyModifiers::NONE, crate::tui::WriteVerdict::Denied, false),
-            (KeyCode::Esc, KeyModifiers::NONE, crate::tui::WriteVerdict::Denied, true),
-            (KeyCode::Char('c'), KeyModifiers::CONTROL, crate::tui::WriteVerdict::Denied, true),
+            (
+                KeyCode::Char('y'),
+                KeyModifiers::NONE,
+                crate::tui::WriteVerdict::Once,
+                false,
+            ),
+            (
+                KeyCode::Char('a'),
+                KeyModifiers::NONE,
+                crate::tui::WriteVerdict::Always,
+                false,
+            ),
+            (
+                KeyCode::Char('n'),
+                KeyModifiers::NONE,
+                crate::tui::WriteVerdict::Denied,
+                false,
+            ),
+            (
+                KeyCode::Esc,
+                KeyModifiers::NONE,
+                crate::tui::WriteVerdict::Denied,
+                true,
+            ),
+            (
+                KeyCode::Char('c'),
+                KeyModifiers::CONTROL,
+                crate::tui::WriteVerdict::Denied,
+                true,
+            ),
         ] {
             let (agent, mut app, _cancel_tx, kick_tx) = harness();
             let (cancel_tx, cancel_rx) = watch::channel(false);
@@ -668,7 +686,14 @@ mod tests {
             });
             app.input = "ignored".into();
 
-            press(&mut app, &agent, &cancel_tx, &kick_tx, code, KeyModifiers::NONE);
+            press(
+                &mut app,
+                &agent,
+                &cancel_tx,
+                &kick_tx,
+                code,
+                KeyModifiers::NONE,
+            );
 
             assert_eq!(rx.blocking_recv().unwrap(), want);
             assert!(app.pending_approval.is_none());
@@ -690,7 +715,14 @@ mod tests {
                 commands: vec!["rm x".into()],
                 reply: tx,
             });
-            press(&mut app, &agent, &cancel_tx, &kick_tx, code, KeyModifiers::CONTROL);
+            press(
+                &mut app,
+                &agent,
+                &cancel_tx,
+                &kick_tx,
+                code,
+                KeyModifiers::CONTROL,
+            );
             assert!(!rx.blocking_recv().unwrap(), "chord denies the batch");
             assert!(*cancel_rx.borrow(), "chord must trip the interrupt token");
         }
@@ -705,7 +737,14 @@ mod tests {
             question: "which file?".into(),
             reply: tx,
         });
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Esc, KeyModifiers::NONE);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Esc,
+            KeyModifiers::NONE,
+        );
         assert_eq!(rx.blocking_recv().unwrap(), "(user declined to answer)");
         assert!(*cancel_rx.borrow(), "Esc in ask stops the run");
 
@@ -718,7 +757,14 @@ mod tests {
             question: "which file?".into(),
             reply: tx2,
         });
-        press(&mut app2, &agent2, &cancel_tx2, &kick_tx2, KeyCode::Enter, KeyModifiers::NONE);
+        press(
+            &mut app2,
+            &agent2,
+            &cancel_tx2,
+            &kick_tx2,
+            KeyCode::Enter,
+            KeyModifiers::NONE,
+        );
         assert_eq!(rx2.blocking_recv().unwrap(), "(user declined to answer)");
         assert!(!*cancel_rx2.borrow(), "Enter-decline must not stop the run");
     }
@@ -728,19 +774,40 @@ mod tests {
         let (agent, mut app, cancel_tx, kick_tx) = harness();
         // Ready: Ctrl+Q exits.
         assert_eq!(
-            press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('q'), KeyModifiers::CONTROL),
+            press(
+                &mut app,
+                &agent,
+                &cancel_tx,
+                &kick_tx,
+                KeyCode::Char('q'),
+                KeyModifiers::CONTROL
+            ),
             InputAction::Quit
         );
         // Ready + empty input: bare `q` exits.
         assert_eq!(
-            press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('q'), KeyModifiers::NONE),
+            press(
+                &mut app,
+                &agent,
+                &cancel_tx,
+                &kick_tx,
+                KeyCode::Char('q'),
+                KeyModifiers::NONE
+            ),
             InputAction::Quit
         );
         // Busy: Ctrl+Q interrupts instead of quitting.
         app.set_busy();
         let (cancel_tx2, cancel_rx2) = watch::channel(false);
         assert_eq!(
-            press(&mut app, &agent, &cancel_tx2, &kick_tx, KeyCode::Char('c'), KeyModifiers::CONTROL),
+            press(
+                &mut app,
+                &agent,
+                &cancel_tx2,
+                &kick_tx,
+                KeyCode::Char('c'),
+                KeyModifiers::CONTROL
+            ),
             InputAction::Continue
         );
         assert!(*cancel_rx2.borrow());
@@ -750,7 +817,14 @@ mod tests {
     fn q_types_into_nonempty_input() {
         let (agent, mut app, cancel_tx, kick_tx) = harness();
         app.input = "a".into();
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('q'), KeyModifiers::NONE);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Char('q'),
+            KeyModifiers::NONE,
+        );
         assert_eq!(app.input, "aq");
     }
 
@@ -758,12 +832,33 @@ mod tests {
     fn edit_keys_and_newline_variants() {
         let (agent, mut app, cancel_tx, kick_tx) = harness();
         app.input = "abc".into();
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('u'), KeyModifiers::CONTROL);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Char('u'),
+            KeyModifiers::CONTROL,
+        );
         assert!(app.input.is_empty());
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Enter, KeyModifiers::SHIFT);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Enter,
+            KeyModifiers::SHIFT,
+        );
         assert_eq!(app.input, "\n");
         app.clear_input();
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('j'), KeyModifiers::CONTROL);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Char('j'),
+            KeyModifiers::CONTROL,
+        );
         assert_eq!(app.input, "\n");
     }
 
@@ -772,11 +867,32 @@ mod tests {
         let (agent, mut app, cancel_tx, kick_tx) = harness();
         app.composer.commit("first".into());
         app.composer.commit("second".into());
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('p'), KeyModifiers::CONTROL);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Char('p'),
+            KeyModifiers::CONTROL,
+        );
         assert_eq!(app.input, "second");
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('p'), KeyModifiers::CONTROL);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Char('p'),
+            KeyModifiers::CONTROL,
+        );
         assert_eq!(app.input, "first");
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('n'), KeyModifiers::CONTROL);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Char('n'),
+            KeyModifiers::CONTROL,
+        );
         assert_eq!(app.input, "second");
     }
 
@@ -784,16 +900,44 @@ mod tests {
     fn ctrl_o_toggles_focused_tool_expand() {
         let (agent, mut app, cancel_tx, kick_tx) = harness();
         app.focus_expandable_idx = Some(3);
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::CONTROL);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Char('o'),
+            KeyModifiers::CONTROL,
+        );
         assert!(app.expanded_rows.contains(&3));
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::CONTROL);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Char('o'),
+            KeyModifiers::CONTROL,
+        );
         assert!(!app.expanded_rows.contains(&3));
         // Plain 'o' types normally even with no input text (regression: it
         // used to be swallowed by the empty-input expand binding).
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::NONE);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Char('o'),
+            KeyModifiers::NONE,
+        );
         assert_eq!(app.input, "o");
         app.clear_input();
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Char('o'), KeyModifiers::CONTROL);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Char('o'),
+            KeyModifiers::CONTROL,
+        );
         assert!(app.expanded_rows.contains(&3));
     }
 
@@ -802,12 +946,26 @@ mod tests {
         let (agent, mut app, _cancel_tx, kick_tx) = harness();
         let (cancel_tx, cancel_rx) = watch::channel(false);
         app.set_busy();
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Esc, KeyModifiers::NONE);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Esc,
+            KeyModifiers::NONE,
+        );
         assert!(*cancel_rx.borrow());
 
         let mut app2 = test_app();
         app2.input = "draft".into();
-        press(&mut app2, &agent, &cancel_tx, &kick_tx, KeyCode::Esc, KeyModifiers::NONE);
+        press(
+            &mut app2,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Esc,
+            KeyModifiers::NONE,
+        );
         assert!(app2.input.is_empty());
     }
 
@@ -817,13 +975,41 @@ mod tests {
         // Home pins top (u16::MAX, clamped at draw), End pins bottom (0).
         let (agent, mut app, cancel_tx, kick_tx) = harness();
         app.scroll = 10;
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Up, KeyModifiers::NONE);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Up,
+            KeyModifiers::NONE,
+        );
         assert_eq!(app.scroll, 11);
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Down, KeyModifiers::NONE);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Down,
+            KeyModifiers::NONE,
+        );
         assert_eq!(app.scroll, 10);
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Home, KeyModifiers::NONE);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Home,
+            KeyModifiers::NONE,
+        );
         assert_eq!(app.scroll, u16::MAX);
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::End, KeyModifiers::NONE);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::End,
+            KeyModifiers::NONE,
+        );
         assert_eq!(app.scroll, 0);
     }
 
@@ -880,7 +1066,14 @@ mod tests {
     fn tab_completes_slash_prefix() {
         let (agent, mut app, cancel_tx, kick_tx) = harness();
         app.input = "/sta".into();
-        press(&mut app, &agent, &cancel_tx, &kick_tx, KeyCode::Tab, KeyModifiers::NONE);
+        press(
+            &mut app,
+            &agent,
+            &cancel_tx,
+            &kick_tx,
+            KeyCode::Tab,
+            KeyModifiers::NONE,
+        );
         assert_eq!(app.input, "/status");
     }
 
@@ -901,10 +1094,7 @@ mod tests {
 
         assert_eq!(action, InputAction::Continue);
         // Model gets the expanded body; composer history keeps the typed line.
-        assert_eq!(
-            kick_rx.try_recv().unwrap(),
-            "Audit the diff.\n\nsrc/lib.rs"
-        );
+        assert_eq!(kick_rx.try_recv().unwrap(), "Audit the diff.\n\nsrc/lib.rs");
         assert_eq!(app.state, RunState::Busy);
         let _ = std::fs::remove_dir_all(&dir);
     }

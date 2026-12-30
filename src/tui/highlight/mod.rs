@@ -7,8 +7,8 @@ mod mermaid;
 mod syntect;
 pub(crate) mod wrap;
 
-use ratatui::style::{Modifier, Style};
 use crate::tui::theme;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 
 /// Render message body as ratatui lines (Markdown + highlighted fenced code).
@@ -158,10 +158,16 @@ pub fn render_shell_streams(content: &str, width: usize) -> Vec<Line<'static>> {
             ]));
         } else if line == "--- stdout ---" {
             in_stderr = false;
-            out.push(span_line(line, theme::body_muted().add_modifier(Modifier::ITALIC)));
+            out.push(span_line(
+                line,
+                theme::body_muted().add_modifier(Modifier::ITALIC),
+            ));
         } else if line == "--- stderr ---" {
             in_stderr = true;
-            out.push(span_line(line, theme::error().add_modifier(Modifier::ITALIC)));
+            out.push(span_line(
+                line,
+                theme::error().add_modifier(Modifier::ITALIC),
+            ));
         } else if line.starts_with('[') && line.ends_with(']') && line.contains("truncated") {
             out.push(span_line(line, theme::body_muted()));
         } else if in_stderr {
@@ -272,8 +278,11 @@ mod tests {
 
     #[test]
     fn pre_body_preserves_indent_and_tabs() {
-        let lines =
-            render_pre_body("fn main() {\n\tlet a = 1;\n        let b = 2;\n}", 80, Style::default());
+        let lines = render_pre_body(
+            "fn main() {\n\tlet a = 1;\n        let b = 2;\n}",
+            80,
+            Style::default(),
+        );
         let joined: String = lines
             .iter()
             .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
@@ -307,16 +316,26 @@ mod tests {
         // the `full` default feature wiring the engine in.
         let src = "```rust\nfn main() { let x = 1; }\n```";
         let lines = render_message_body(src, 80, Style::default());
-        let colored = lines
-            .iter()
-            .any(|l| l.spans.iter().any(|s| s.style.fg.is_some() && s.content.contains("fn")));
-        assert!(colored, "`fn` inside a rust fence lost its syntect fg color");
+        let colored = lines.iter().any(|l| {
+            l.spans
+                .iter()
+                .any(|s| s.style.fg.is_some() && s.content.contains("fn"))
+        });
+        assert!(
+            colored,
+            "`fn` inside a rust fence lost its syntect fg color"
+        );
         // Wide glyphs / wrapping must not strip style either.
         let wrapped = render_message_body(src, 12, Style::default());
-        let wrapped_colored = wrapped
-            .iter()
-            .any(|l| l.spans.iter().any(|s| s.style.fg.is_some() && s.content.contains("fn")));
-        assert!(wrapped_colored, "narrow-width wrap dropped the code highlight");
+        let wrapped_colored = wrapped.iter().any(|l| {
+            l.spans
+                .iter()
+                .any(|s| s.style.fg.is_some() && s.content.contains("fn"))
+        });
+        assert!(
+            wrapped_colored,
+            "narrow-width wrap dropped the code highlight"
+        );
     }
 
     #[test]
@@ -344,7 +363,11 @@ mod tests {
 
     #[test]
     fn pre_body_keeps_markdown_chars_literal_and_strips_ansi() {
-        let lines = render_pre_body("\u{1b}[31m# not a heading | a|b\u{1b}[0m", 80, Style::default());
+        let lines = render_pre_body(
+            "\u{1b}[31m# not a heading | a|b\u{1b}[0m",
+            80,
+            Style::default(),
+        );
         let joined: String = lines
             .iter()
             .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
@@ -391,9 +414,11 @@ mod tests {
         let lines = render_pre_body(body, 80, Style::default());
         #[cfg(feature = "syntect")]
         {
-            let colored = lines
-                .iter()
-                .any(|l| l.spans.iter().any(|s| s.content.contains("fn") && s.style.fg.is_some()));
+            let colored = lines.iter().any(|l| {
+                l.spans
+                    .iter()
+                    .any(|s| s.content.contains("fn") && s.style.fg.is_some())
+            });
             assert!(colored, "fenced block in a tool body lost its highlighting");
         }
         // Non-code lines and the delimiters stay: copy fidelity, and the
@@ -436,8 +461,7 @@ mod tests {
             let line = lines
                 .iter()
                 .find(|l| {
-                    let flat: String =
-                        l.spans.iter().map(|s| s.content.as_ref()).collect();
+                    let flat: String = l.spans.iter().map(|s| s.content.as_ref()).collect();
                     flat.contains("x = 1")
                 })
                 .expect("fence body line");
@@ -479,9 +503,9 @@ mod tests {
         #[cfg(feature = "syntect")]
         {
             let colored = lines.iter().any(|l| {
-                l.spans.iter().any(|s| {
-                    s.content.contains("fn") && s.style.fg.is_some()
-                })
+                l.spans
+                    .iter()
+                    .any(|s| s.content.contains("fn") && s.style.fg.is_some())
             });
             assert!(colored, "expected syntect-colored tokens");
         }
@@ -507,7 +531,10 @@ mod tests {
             .collect();
         assert!(joined.contains('│'), "expected table pipes: {joined}");
         assert!(joined.contains("one"), "table header: {joined}");
-        assert!(joined.contains('1') && joined.contains('2'), "table cells: {joined}");
+        assert!(
+            joined.contains('1') && joined.contains('2'),
+            "table cells: {joined}"
+        );
     }
 
     #[test]
@@ -529,17 +556,16 @@ mod tests {
 
     #[test]
     fn markdown_bold_and_link_styles() {
-        let lines = render_message_body("**bold** and [link](https://x.test)", 80, Style::default());
+        let lines =
+            render_message_body("**bold** and [link](https://x.test)", 80, Style::default());
         let bold = lines.iter().any(|l| {
             l.spans.iter().any(|s| {
-                s.content.contains("bold")
-                    && s.style.add_modifier.contains(Modifier::BOLD)
+                s.content.contains("bold") && s.style.add_modifier.contains(Modifier::BOLD)
             })
         });
         let link = lines.iter().any(|l| {
             l.spans.iter().any(|s| {
-                s.content.contains("link")
-                    && s.style.fg == Some(crate::tui::theme::active().link)
+                s.content.contains("link") && s.style.fg == Some(crate::tui::theme::active().link)
             })
         });
         assert!(bold, "expected bold span");
@@ -558,9 +584,7 @@ mod stream_tests {
         // Not a shell body: wrong head, no marker, or marker only mid-text.
         assert!(!is_shell_stream_body("error: command denied"));
         assert!(!is_shell_stream_body("plain output\nno markers"));
-        assert!(!is_shell_stream_body(
-            "read this file\n--- stdout ---\nxyz"
-        ));
+        assert!(!is_shell_stream_body("read this file\n--- stdout ---\nxyz"));
     }
 
     #[test]
@@ -622,9 +646,11 @@ mod stream_tests {
         let lines = render_shell_streams(body, 80);
         #[cfg(feature = "syntect")]
         {
-            let colored = lines
-                .iter()
-                .any(|l| l.spans.iter().any(|s| s.content.contains("fn") && s.style.fg.is_some()));
+            let colored = lines.iter().any(|l| {
+                l.spans
+                    .iter()
+                    .any(|s| s.content.contains("fn") && s.style.fg.is_some())
+            });
             assert!(colored, "stdout fenced block not highlighted");
         }
         let flat: String = lines
@@ -662,9 +688,7 @@ mod stream_tests {
         let body = "exit=0\n--- stdout ---\n```rust\nfn main() {}\n--- stderr ---\nwarn\n```";
         let lines = render_shell_streams(body, 80);
         assert!(
-            lines
-                .iter()
-                .any(|l| l.spans[0].content == "--- stderr ---"),
+            lines.iter().any(|l| l.spans[0].content == "--- stderr ---"),
             "section marker must survive"
         );
         let flat: String = lines
@@ -680,10 +704,10 @@ mod stream_tests {
             "exit=0\n--- stdout ---\nx\n[stdout truncated at 65536 bytes]\n",
             80,
         );
-        let found = lines
-            .iter()
-            .any(|l| l.spans[0].content.contains("truncated")
-                && l.spans[0].style.fg == Some(theme::active().muted));
+        let found = lines.iter().any(|l| {
+            l.spans[0].content.contains("truncated")
+                && l.spans[0].style.fg == Some(theme::active().muted)
+        });
         assert!(found);
     }
 

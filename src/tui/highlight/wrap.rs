@@ -281,11 +281,7 @@ mod tests {
     fn styled_wrap_uses_single_spaces() {
         let line = Line::from("Retro arcade CRT aesthetic");
         let rows = wrap_spans_line(line, 80);
-        let flat: String = rows[0]
-            .spans
-            .iter()
-            .map(|s| s.content.as_ref())
-            .collect();
+        let flat: String = rows[0].spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(
             !flat.contains("  "),
             "double spaces in wrapped text: {:?}",
@@ -298,11 +294,7 @@ mod tests {
         let lines = wrap_plain_lines("call(foo, bar)", 12, Style::default());
         assert!(
             !lines.first().is_some_and(|l| {
-                let t: String = l
-                    .spans
-                    .iter()
-                    .map(|s| s.content.as_ref())
-                    .collect();
+                let t: String = l.spans.iter().map(|s| s.content.as_ref()).collect();
                 t.ends_with('(')
             }),
             "should not orphan opening paren: {:?}",

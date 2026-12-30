@@ -19,8 +19,8 @@ pub type RecordedRequests = Arc<Mutex<Vec<String>>>;
 pub fn error_log_isolation() -> PathBuf {
     static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     let root = ROOT.get_or_init(|| {
-        let dir = std::env::temp_dir()
-            .join(format!("freeloop-int-test-errors-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("freeloop-int-test-errors-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         freeloop::error_log::install_test_path(&dir);
         dir

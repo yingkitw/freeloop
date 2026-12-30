@@ -142,13 +142,19 @@ pub(crate) async fn resolve_write_approvals(
         .iter()
         .filter(|c| WRITE_TOOLS.contains(&c.function.name.as_str()))
     {
-        let mut per_call =
-            crate::tools::preview_write_call(workdir, &call.function.name, &call.function.arguments);
+        let mut per_call = crate::tools::preview_write_call(
+            workdir,
+            &call.function.name,
+            &call.function.arguments,
+        );
         if per_call.is_empty() {
             // Unparseable args still gate — labels only, no diff.
             per_call = describe_write(&call.function.name, &call.function.arguments)
                 .into_iter()
-                .map(|label| crate::tools::WritePreview { label, content: None })
+                .map(|label| crate::tools::WritePreview {
+                    label,
+                    content: None,
+                })
                 .collect();
         }
         previews.extend(per_call);
@@ -161,7 +167,7 @@ pub(crate) async fn resolve_write_approvals(
     };
     let (reply, rx) = tokio::sync::oneshot::channel();
     tx.send(AgentEvent::WriteApproval(WriteApproval { previews, reply }))
-    .map_err(|_| anyhow::anyhow!("ui channel closed"))?;
+        .map_err(|_| anyhow::anyhow!("ui channel closed"))?;
     // Dropped channel fails closed, same as shell.
     Ok(Some(rx.await.unwrap_or(WriteVerdict::Denied)))
 }
@@ -220,7 +226,10 @@ pub(crate) async fn ask_user_outcome(
                 if tx.send(AgentEvent::AskUser(req)).is_err() {
                     return ToolOutcome::ok("error: ui channel closed".to_string());
                 }
-                ToolOutcome::ok(rx.await.unwrap_or_else(|_| "error: answer channel dropped".to_string()))
+                ToolOutcome::ok(
+                    rx.await
+                        .unwrap_or_else(|_| "error: answer channel dropped".to_string()),
+                )
             }
         }
     };
@@ -370,11 +379,10 @@ pub(crate) async fn spawn_agent_outcome(
             // have left partial work that shouldn't land in the checkout.
             Ok(sb) if clean => {
                 let (wd, name) = (workdir.to_path_buf(), sb.name.clone());
-                let applied = tokio::task::spawn_blocking(move || {
-                    super::codebox::apply(&wd, &name)
-                })
-                .await
-                .unwrap_or_else(|e| Err(format!("apply task failed: {e}")));
+                let applied =
+                    tokio::task::spawn_blocking(move || super::codebox::apply(&wd, &name))
+                        .await
+                        .unwrap_or_else(|e| Err(format!("apply task failed: {e}")));
                 match applied {
                     Ok(msg) => {
                         out.push_str(&format!(
@@ -435,16 +443,22 @@ mod tests {
     #[test]
     fn headless_read_only_skips_approval_when_required() {
         let policy = ShellPolicy::new(vec![], true);
-        let gate = resolve_shell_gate("run_command", r#"{"command":"ls"}"#, &policy, None, true)
-            .unwrap();
+        let gate =
+            resolve_shell_gate("run_command", r#"{"command":"ls"}"#, &policy, None, true).unwrap();
         assert!(matches!(gate, ShellGate::Run { .. }));
     }
 
     #[test]
     fn headless_denies_write_under_require_approval() {
         let policy = ShellPolicy::new(vec![], true);
-        let gate = resolve_shell_gate("run_command", r#"{"command":"rm foo"}"#, &policy, None, true)
-            .unwrap();
+        let gate = resolve_shell_gate(
+            "run_command",
+            r#"{"command":"rm foo"}"#,
+            &policy,
+            None,
+            true,
+        )
+        .unwrap();
         match gate {
             ShellGate::Denied(msg) => assert!(msg.contains("requires TUI approval")),
             _ => panic!("expected Denied"),
@@ -456,7 +470,8 @@ mod tests {
         let policy = ShellPolicy::new(vec![], true);
         for cmd in ["rm a", "mv b c"] {
             let args = format!(r#"{{"command":"{cmd}"}}"#);
-            let gate = resolve_shell_gate("run_command", &args, &policy, Some(true), false).unwrap();
+            let gate =
+                resolve_shell_gate("run_command", &args, &policy, Some(true), false).unwrap();
             assert!(matches!(gate, ShellGate::Run { .. }));
         }
     }
@@ -464,9 +479,14 @@ mod tests {
     #[test]
     fn batch_deny_denies_all() {
         let policy = ShellPolicy::new(vec![], true);
-        let gate =
-            resolve_shell_gate("run_command", r#"{"command":"rm a"}"#, &policy, Some(false), false)
-                .unwrap();
+        let gate = resolve_shell_gate(
+            "run_command",
+            r#"{"command":"rm a"}"#,
+            &policy,
+            Some(false),
+            false,
+        )
+        .unwrap();
         match gate {
             ShellGate::Denied(msg) => assert_eq!(msg, "error: user denied shell command"),
             _ => panic!("expected Denied"),
@@ -507,18 +527,29 @@ mod tests {
 
     #[test]
     fn describe_write_degrades_to_the_tool_name_on_bad_json() {
-        assert_eq!(describe_write("write_file", "not json"), vec!["write_file".to_string()]);
+        assert_eq!(
+            describe_write("write_file", "not json"),
+            vec!["write_file".to_string()]
+        );
     }
 
     #[test]
     fn write_gate_denies_only_write_tools_on_reject() {
         let interactive = crate::policy::WriteCallGate::Interactive;
-        assert!(write_gate_denied("write_file", &interactive, Some(WriteVerdict::Denied)).is_some());
-        assert!(write_gate_denied("patch_file", &interactive, Some(WriteVerdict::Denied)).is_some());
-        assert!(write_gate_denied("multi_edit", &interactive, Some(WriteVerdict::Denied)).is_some());
+        assert!(
+            write_gate_denied("write_file", &interactive, Some(WriteVerdict::Denied)).is_some()
+        );
+        assert!(
+            write_gate_denied("patch_file", &interactive, Some(WriteVerdict::Denied)).is_some()
+        );
+        assert!(
+            write_gate_denied("multi_edit", &interactive, Some(WriteVerdict::Denied)).is_some()
+        );
         assert!(write_gate_denied("read_file", &interactive, Some(WriteVerdict::Denied)).is_none());
         assert!(write_gate_denied("write_file", &interactive, Some(WriteVerdict::Once)).is_none());
-        assert!(write_gate_denied("write_file", &interactive, Some(WriteVerdict::Always)).is_none());
+        assert!(
+            write_gate_denied("write_file", &interactive, Some(WriteVerdict::Always)).is_none()
+        );
         // Headless pass-through: no verdict means no gate.
         assert!(write_gate_denied("write_file", &interactive, None).is_none());
         // Policy deny beats even an approving batch verdict.
@@ -527,16 +558,33 @@ mod tests {
         assert!(msg.contains("denied by [[policy]]"), "{msg}");
         assert!(msg.contains(".env"), "{msg}");
         // Policy allow passes even without any verdict.
-        assert!(write_gate_denied("write_file", &crate::policy::WriteCallGate::PolicyAllowed, None).is_none());
+        assert!(
+            write_gate_denied(
+                "write_file",
+                &crate::policy::WriteCallGate::PolicyAllowed,
+                None
+            )
+            .is_none()
+        );
     }
 
     #[tokio::test]
     async fn write_approvals_empty_without_write_calls_or_channel() {
         let read_only = [write_call("1", "read_file", r#"{"path":"a"}"#)];
-        assert!(resolve_write_approvals(std::path::Path::new("."), &read_only, None, false).await.unwrap().is_none());
+        assert!(
+            resolve_write_approvals(std::path::Path::new("."), &read_only, None, false)
+                .await
+                .unwrap()
+                .is_none()
+        );
         let writes = [write_call("1", "write_file", r#"{"path":"a"}"#)];
         // Headless: no channel, no gate.
-        assert!(resolve_write_approvals(std::path::Path::new("."), &writes, None, false).await.unwrap().is_none());
+        assert!(
+            resolve_write_approvals(std::path::Path::new("."), &writes, None, false)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -555,7 +603,9 @@ mod tests {
                 _ => panic!("expected WriteApproval"),
             }
         });
-        let verdict = resolve_write_approvals(std::path::Path::new("."), &calls, Some(&tx), false).await.unwrap();
+        let verdict = resolve_write_approvals(std::path::Path::new("."), &calls, Some(&tx), false)
+            .await
+            .unwrap();
         approve.await.unwrap();
         assert_eq!(verdict, Some(WriteVerdict::Once));
     }
@@ -569,7 +619,9 @@ mod tests {
                 drop(req.reply); // bridge died mid-flight
             }
         });
-        let verdict = resolve_write_approvals(std::path::Path::new("."), &calls, Some(&tx), false).await.unwrap();
+        let verdict = resolve_write_approvals(std::path::Path::new("."), &calls, Some(&tx), false)
+            .await
+            .unwrap();
         dropper.await.unwrap();
         assert_eq!(verdict, Some(WriteVerdict::Denied));
     }
@@ -578,7 +630,9 @@ mod tests {
     async fn approvals_empty_when_nothing_needs_prompt() {
         let policy = ShellPolicy::new(vec![], true);
         let calls = vec![shell_call("1", "ls"), shell_call("2", "git status")];
-        let verdict = resolve_shell_approvals(&calls, &policy, None, false).await.unwrap();
+        let verdict = resolve_shell_approvals(&calls, &policy, None, false)
+            .await
+            .unwrap();
         assert_eq!(verdict, None);
     }
 
@@ -664,14 +718,12 @@ mod tests {
                 Ok(text_reply("parent final")),
             ],
         ));
-        let agent = std::sync::Arc::new(tokio::sync::Mutex::new(
-            crate::agent::Agent::new_shared(
-                mock.clone(),
-                std::sync::Arc::from(wd.as_path()),
-                ShellPolicy::default(),
-                0,
-            ),
-        ));
+        let agent = std::sync::Arc::new(tokio::sync::Mutex::new(crate::agent::Agent::new_shared(
+            mock.clone(),
+            std::sync::Arc::from(wd.as_path()),
+            ShellPolicy::default(),
+            0,
+        )));
         let (_tx, rx) = watch::channel(false);
         let reply =
             crate::agent::Agent::run_user_turn_shared(agent, "go".into(), |_| {}, rx, None, None)
@@ -738,23 +790,34 @@ mod tests {
                 Ok(reply_with_usage("parent final", 10, 5)),
             ],
         ));
-        let agent = std::sync::Arc::new(tokio::sync::Mutex::new(
-            crate::agent::Agent::new_shared(
-                mock.clone(),
-                std::sync::Arc::from(wd.as_path()),
-                ShellPolicy::default(),
-                0,
-            ),
-        ));
+        let agent = std::sync::Arc::new(tokio::sync::Mutex::new(crate::agent::Agent::new_shared(
+            mock.clone(),
+            std::sync::Arc::from(wd.as_path()),
+            ShellPolicy::default(),
+            0,
+        )));
         let (_tx, rx) = watch::channel(false);
-        crate::agent::Agent::run_user_turn_shared(agent.clone(), "go".into(), |_| {}, rx, None, None)
-            .await
-            .unwrap();
+        crate::agent::Agent::run_user_turn_shared(
+            agent.clone(),
+            "go".into(),
+            |_| {},
+            rx,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         let g = agent.lock().await;
-        assert_eq!(g.token_stats.turn_prompt, 110, "child usage joins the parent's turn");
+        assert_eq!(
+            g.token_stats.turn_prompt, 110,
+            "child usage joins the parent's turn"
+        );
         assert_eq!(g.token_stats.turn_completion, 25);
         assert_eq!(g.token_stats.session_prompt, 110);
-        assert_eq!(g.token_stats.turn_calls, 2, "child steps are not parent steps");
+        assert_eq!(
+            g.token_stats.turn_calls, 2,
+            "child steps are not parent steps"
+        );
     }
 
     #[tokio::test]
@@ -816,14 +879,12 @@ mod tests {
     async fn spawn_agent_denied_at_depth_one() {
         use crate::provider::MockModel;
         let mock = std::sync::Arc::new(MockModel::text("m", "x"));
-        let agent = std::sync::Arc::new(tokio::sync::Mutex::new(
-            crate::agent::Agent::new_shared(
-                mock,
-                std::sync::Arc::from(std::path::Path::new(".")),
-                ShellPolicy::default(),
-                1,
-            ),
-        ));
+        let agent = std::sync::Arc::new(tokio::sync::Mutex::new(crate::agent::Agent::new_shared(
+            mock,
+            std::sync::Arc::from(std::path::Path::new(".")),
+            ShellPolicy::default(),
+            1,
+        )));
         let (_tx, rx) = watch::channel(false);
         let out =
             spawn_agent_outcome(&agent, std::path::Path::new("."), r#"{"prompt":"x"}"#, &rx).await;
@@ -895,15 +956,14 @@ mod auto_approve_tests {
     #[tokio::test]
     async fn write_auto_answers_always_without_prompting() {
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let writes = [write_call("w", "write_file", r#"{"path":"a.txt","content":"x"}"#)];
-        let verdict = resolve_write_approvals(
-            std::path::Path::new("."),
-            &writes,
-            Some(&tx),
-            true,
-        )
-        .await
-        .unwrap();
+        let writes = [write_call(
+            "w",
+            "write_file",
+            r#"{"path":"a.txt","content":"x"}"#,
+        )];
+        let verdict = resolve_write_approvals(std::path::Path::new("."), &writes, Some(&tx), true)
+            .await
+            .unwrap();
         assert_eq!(verdict, Some(WriteVerdict::Always));
         assert!(
             rx.try_recv().is_err(),
@@ -913,15 +973,14 @@ mod auto_approve_tests {
 
     #[tokio::test]
     async fn write_auto_does_not_bypass_headless_fail_closed() {
-        let writes = [write_call("w", "write_file", r#"{"path":"a.txt","content":"x"}"#)];
-        let verdict = resolve_write_approvals(
-            std::path::Path::new("."),
-            &writes,
-            None,
-            true,
-        )
-        .await
-        .unwrap();
+        let writes = [write_call(
+            "w",
+            "write_file",
+            r#"{"path":"a.txt","content":"x"}"#,
+        )];
+        let verdict = resolve_write_approvals(std::path::Path::new("."), &writes, None, true)
+            .await
+            .unwrap();
         assert_eq!(verdict, None, "headless stays fail-closed");
     }
 }

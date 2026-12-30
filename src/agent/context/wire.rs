@@ -2,9 +2,9 @@
 //! `api_history` keeps the full conversation (`/rewind`, session save); this
 //! module builds the trimmed copy (expansions + window + byte budget).
 
-use crate::chat::{ApiMessage, ApiRole};
 use super::compact::drop_oldest_turn;
 use super::tokens::estimate_context_tokens;
+use crate::chat::{ApiMessage, ApiRole};
 
 const LEGACY_OMIT: &str = "\n[attachments omitted from history]";
 
@@ -188,7 +188,11 @@ mod tests {
             ApiMessage::user("first\n\n[attached]\n--- @a.rs (3B) ---\nabc"),
             ApiMessage::user("second"),
         ];
-        let wire = messages_for_api(&history, Some("\n\n[skills]\nbody"), crate::agent::context::budgets_for_window(None));
+        let wire = messages_for_api(
+            &history,
+            Some("\n\n[skills]\nbody"),
+            crate::agent::context::budgets_for_window(None),
+        );
         assert!(wire[1].text_content().unwrap().contains(LEGACY_OMIT));
         assert_eq!(wire[2].text_content().unwrap(), "second\n\n[skills]\nbody");
     }
@@ -198,7 +202,10 @@ mod tests {
         // "[attached]" typed literally (no `\n---` block header) is user text,
         // not an attachment block — it must survive slim/strip untouched.
         let text = "explain [attached] blocks\n\n[attached] note";
-        assert_eq!(slim_stored_user_content(text), "explain [attached] blocks\n\n[attached] note");
+        assert_eq!(
+            slim_stored_user_content(text),
+            "explain [attached] blocks\n\n[attached] note"
+        );
         assert_eq!(
             strip_legacy_user_expansions(text),
             "explain [attached] blocks\n\n[attached] note"
@@ -227,7 +234,11 @@ mod tests {
             history.push(ApiMessage::tool_result(format!("t{i}"), "x", "r"));
         }
         let original_len = history.len();
-        let wire = messages_for_api(&history, None, crate::agent::context::budgets_for_window(None));
+        let wire = messages_for_api(
+            &history,
+            None,
+            crate::agent::context::budgets_for_window(None),
+        );
         assert_eq!(user_turn_count(&wire), MAX_RESENT_TURNS);
         assert_eq!(wire[0].role, ApiRole::System);
         // Last turns survive, oldest dropped at whole-turn boundaries.
@@ -244,7 +255,11 @@ mod tests {
             history.push(ApiMessage::user("x".repeat(40_000)));
             history.push(ApiMessage::tool_result(format!("t{i}"), "x", "r"));
         }
-        let wire = messages_for_api(&history, None, crate::agent::context::budgets_for_window(None));
+        let wire = messages_for_api(
+            &history,
+            None,
+            crate::agent::context::budgets_for_window(None),
+        );
         assert!(super::super::tokens::estimate_context_tokens(&wire) <= WIRE_BUDGET_TOKENS + 1);
         assert_eq!(wire[0].role, ApiRole::System);
         // In-flight turn is never dropped even when over budget.
@@ -258,15 +273,25 @@ mod tests {
             ApiMessage::user("u1"),
             ApiMessage::tool_result("t1", "x", "r"),
         ];
-        let wire = messages_for_api(&history, None, crate::agent::context::budgets_for_window(None));
+        let wire = messages_for_api(
+            &history,
+            None,
+            crate::agent::context::budgets_for_window(None),
+        );
         assert_eq!(wire.len(), history.len());
     }
 
     #[test]
     fn model_label_stamped_into_system_prompt() {
-        let mut wire = vec![ApiMessage::system("freeloop agent."), ApiMessage::user("hi")];
+        let mut wire = vec![
+            ApiMessage::system("freeloop agent."),
+            ApiMessage::user("hi"),
+        ];
         stamp_model_label(&mut wire, "glm-4.6");
-        assert_eq!(wire[0].text_content().unwrap(), "freeloop agent.\n\nmodel: glm-4.6");
+        assert_eq!(
+            wire[0].text_content().unwrap(),
+            "freeloop agent.\n\nmodel: glm-4.6"
+        );
         // User message untouched.
         assert_eq!(wire[1].text_content().unwrap(), "hi");
     }
@@ -285,10 +310,17 @@ mod tests {
     fn model_label_skips_empty_model_and_non_string_content() {
         let mut wire = vec![ApiMessage::system("sys")];
         stamp_model_label(&mut wire, "");
-        assert_eq!(wire[0].text_content().unwrap(), "sys", "empty model = no stamp");
+        assert_eq!(
+            wire[0].text_content().unwrap(),
+            "sys",
+            "empty model = no stamp"
+        );
         wire[0].content = Some(serde_json::json!([{"type": "text", "text": "parts"}]));
         stamp_model_label(&mut wire, "m");
-        assert!(wire[0].text_content().is_none() || !wire[0].text_content().unwrap().contains("model: "));
+        assert!(
+            wire[0].text_content().is_none()
+                || !wire[0].text_content().unwrap().contains("model: ")
+        );
     }
 
     #[test]
@@ -298,10 +330,20 @@ mod tests {
         let sys = wire[0].text_content().unwrap();
         assert!(sys.contains(crate::agent::context::DIGEST_HEADER), "{sys}");
         assert!(sys.contains("fact one"), "{sys}");
-        assert!(sys.starts_with("sys\n\n[earlier"), "header sits after the prompt");
+        assert!(
+            sys.starts_with("sys\n\n[earlier"),
+            "header sits after the prompt"
+        );
         // Rebuilding the wire (re-apply) must not stack headers.
         append_digest_to_system(&mut wire, "fact one");
-        assert_eq!(wire[0].text_content().unwrap().matches(crate::agent::context::DIGEST_HEADER).count(), 1);
+        assert_eq!(
+            wire[0]
+                .text_content()
+                .unwrap()
+                .matches(crate::agent::context::DIGEST_HEADER)
+                .count(),
+            1
+        );
         // Empty digest is a no-op.
         let mut wire = vec![ApiMessage::system("sys")];
         append_digest_to_system(&mut wire, "");
