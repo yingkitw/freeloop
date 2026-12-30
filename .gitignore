@@ -7,3 +7,5 @@
 # Agent-local loop doc (not shipped with the repo)
 AGENTS.md
 MEMORY.md
+# cargo-mutants run artifacts
+mutants.out/

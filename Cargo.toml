@@ -18,6 +18,12 @@ path = "src/lib.rs"
 name = "freeloop"
 path = "src/main.rs"
 
+[lints.rust]
+# The whole tool surface runs as the user and touches the filesystem/network —
+# there is no unsafe in src/ or tests/ (grep-verified 2026-12-30). Keep it that
+# way; don't silence this casually, audit any future unsafe block instead.
+unsafe_code = "deny"
+
 [features]
 # Default install is the editor-compatible binary: TUI + ACP v1/v2 + syntect.
 # lightdesktop probes `freeloop acp`; a TUI-only default install is a recurring footgun.

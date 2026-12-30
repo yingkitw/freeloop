@@ -1,0 +1,17 @@
+#!/bin/sh
+# freeloop pre-commit — local parity of the AGENTS.md verification gates.
+#
+# Fast-fail order: fmt (seconds) before clippy (warm: tens of seconds).
+# Escape hatch: `git commit --no-verify` — CI is absent by owner decision, so
+# the backstop is the loop discipline itself (AGENTS.md step 3: full
+# `cargo test` + `cargo clippy` clean before declaring done).
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+echo "pre-commit: cargo fmt --check"
+cargo fmt --check
+
+echo "pre-commit: cargo clippy --all-targets -- -D warnings"
+cargo clippy --all-targets -- -D warnings
+
+echo "pre-commit: OK"

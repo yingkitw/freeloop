@@ -172,6 +172,16 @@ At runtime, freeloop **discovers skills** from that tree plus `~/.cursor/skills`
 
 Security-critical pure helpers (truncation, terminal sanitizers, metadata SSRF deny-list, secret redaction shape) are checked with **`formalmethods`** bounded proofs and **proptest** — `cargo test verify::`. Invariants and commands: [`docs/verify.md`](docs/verify.md).
 
+### Pre-commit guardrails
+
+The `.githooks/pre-commit` hook mirrors the AGENTS.md verification gates in fast-fail order (`cargo fmt --check` → `cargo clippy --all-targets -- -D warnings`). Opt in per clone (git cannot ship auto-enabled hooks):
+
+```sh
+git config core.hooksPath .githooks
+```
+
+Bypass with `--no-verify` — the backstop is the loop discipline itself: full `cargo test` + `cargo clippy` clean before declaring done. `unsafe_code = "deny"` is enforced compile-time in `Cargo.toml`, on every build, independently of the hook.
+
 See `ARCHITECTURE.md`, `SPEC.md`, and `TODO.md`.
 
 ## Competitive landscape

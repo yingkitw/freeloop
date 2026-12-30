@@ -55,6 +55,8 @@ Durable patterns and gotchas for freeloop. Full session history: `docs/memory-ar
 - Unique test workdir tags (`freeloop-<feature>-<pid>`) — shared names are the nested-rules flake class. A fresh `Agent`'s `api_history` starts at **len 1** (system prompt), ui_history at 0.
 - Workspace hygiene: stale `target/llvm-cov-target` + incremental caches can eat >4 GB (ENOSPC mid-build) — clean those first.
 - Hooks: `[shell].test_command` runs after writes; `heal_steps` bounds retries. Don't add heavyweight post-write builds.
+- Lint guardrails (2026-12-30): `.githooks/pre-commit` mirrors AGENTS.md gates fast-fail (fmt --check → clippy -D warnings); opt-in per clone `git config core.hooksPath .githooks`. `unsafe_code = "deny"` in `[lints.rust]` — compile-time, hook-independent. Repo was born-red on both gates: one-time `cargo fmt` normalize landed 2026-12-30 (782 diffs); never wire a gate without a green baseline first.
+- Mutation testing (2026-12-30): cargo-mutants scoped to the verify.md-invariant files — 20 caught / 0 missed; unviable-heavy output (FnValue on constructors without `Default`) is noise, judge by missed-on-viable only. Predict survivors before the run; the recurring blind spot is the vacuous boundary pin (e.g. `59_950` renders identically under `<` and `<=` — only the exact edge value distinguishes operators).
 
 ## Session & config
 
