@@ -105,6 +105,8 @@ Per canonical **workdir**, `~/.config/freeloop/sessions/<hash>.json` stores API 
 
 **Lifetime lease** (`<hash>.lease` beside the session file, holding the owner pid): a second live freeloop instance on the same workdir would interleave whole-file saves (last writer wins) and silently drop each other's turns — the lease makes that arrival visible as a `[sys]` warning instead of blocking (deliberate parallel use stays possible). Checked at TUI startup, `/cd`, and `/resume`; self-healing staleness (a dead pid's lease is replaced silently — nothing to clean up after a crash; pid recycling can warn falsely, rarely). ACP `session/load` is not leased.
 
+**Reconstructability pin**: every model request must be rebuildable from the session file — `session::tests::restored_session_rebuilds_identical_wire_request` saves mid-run, restores into a fresh `Agent`, and asserts the next wire `ChatRequest` is identical to the uninterrupted run's (tool-call history included). Wire-only projections (model label, digest, one-turn expansions) are re-derived per request and never stored.
+
 ## Agent behavior
 
 - System prompt: concise coding helper; must use tools for filesystem/shell facts; requires full-task scope coverage (multi-part tasks: address every stated behavior, re-check changes against the full task text before finishing); asks for language-tagged code fences (```` ```rust ````, not bare ```` ``` ````; ```` ```text ```` for non-code output) so transcript fences syntax-highlight

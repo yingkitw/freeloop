@@ -516,4 +516,120 @@ mod tests {
         remove_file(&path).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
+
+    /// "Model-visible means logged" pin (dsh parity — intel round 13 Tier B):
+    /// a session saved mid-run and restored into a fresh `Agent` must put a
+    /// byte-identical request on the wire as the uninterrupted run. Any
+    /// wire-relevant state that stops round-tripping through `SessionFile`
+    /// fails here.
+    #[tokio::test]
+    async fn restored_session_rebuilds_identical_wire_request() {
+        use crate::chat::{ApiMessage, ApiRole, FunctionCall, ToolCall};
+        use crate::provider::MockModel;
+        use crate::tools::ShellPolicy;
+        use std::sync::Arc;
+        use tokio::sync::watch;
+
+        let wd = temp_dir().join(format!("lb-sess-wire-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&wd);
+        fs::create_dir_all(&wd).unwrap();
+        let wd = wd.canonicalize().unwrap();
+
+        let calc_call = ApiMessage {
+            role: ApiRole::Assistant,
+            content: None,
+            tool_calls: Some(vec![ToolCall {
+                id: "c1".into(),
+                call_type: "function".into(),
+                function: FunctionCall {
+                    name: "calculate".into(),
+                    arguments: r#"{"expression":"2+2"}"#.into(),
+                },
+            }]),
+            tool_call_id: None,
+            name: None,
+            reasoning_content: None,
+        };
+        let reply = |text: &str| {
+            Ok((
+                ApiMessage {
+                    role: ApiRole::Assistant,
+                    content: Some(serde_json::Value::String(text.into())),
+                    tool_calls: None,
+                    tool_call_id: None,
+                    name: None,
+                    reasoning_content: None,
+                },
+                Some("stop".into()),
+                None,
+            ))
+        };
+        // Requests: 0/1 = live agent's first turn (tool call, then answer);
+        // 2 = restored agent's second turn; 3 = live agent's second turn.
+        let mock = Arc::new(MockModel::new(
+            "m",
+            vec![
+                Ok((calc_call, Some("tool_calls".into()), None)),
+                reply("turn one done"),
+                reply("restored answer"),
+                reply("live answer"),
+            ],
+        ));
+        let (tx, rx) = watch::channel(false);
+        let live = Arc::new(tokio::sync::Mutex::new(Agent::new_shared(
+            mock.clone(),
+            Arc::from(wd.as_path()),
+            ShellPolicy::default(),
+            0,
+        )));
+        Agent::run_user_turn_shared(
+            live.clone(),
+            "first task".into(),
+            |_| {},
+            rx.clone(),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+        {
+            let g = live.lock().await;
+            save(&g, &wd).unwrap();
+        }
+        let saved = load(&wd).unwrap().expect("session persisted");
+        let mut restored_inner = Agent::new_shared(
+            mock.clone(),
+            Arc::from(wd.as_path()),
+            ShellPolicy::default(),
+            0,
+        );
+        restored_inner.restore_session(saved);
+        let restored = Arc::new(tokio::sync::Mutex::new(restored_inner));
+
+        Agent::run_user_turn_shared(
+            restored.clone(),
+            "second task".into(),
+            |_| {},
+            rx.clone(),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        Agent::run_user_turn_shared(live.clone(), "second task".into(), |_| {}, rx, None, None)
+            .await
+            .unwrap();
+        drop(tx);
+
+        let reqs = mock.requests.lock().unwrap();
+        assert_eq!(reqs.len(), 4, "two requests per side, got {}", reqs.len());
+        let restored_wire = serde_json::to_value(&reqs[2]).unwrap();
+        let live_wire = serde_json::to_value(&reqs[3]).unwrap();
+        assert_eq!(
+            restored_wire, live_wire,
+            "restored session must rebuild the identical wire request"
+        );
+        let _ = fs::remove_dir_all(&wd);
+    }
 }
