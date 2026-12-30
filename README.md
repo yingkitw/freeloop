@@ -190,7 +190,7 @@ Compared against Claude Code, Codex CLI, OpenCode, and pi (rounds 1–9, latest 
 
 | Area | freeloop | CC | Codex | OpenCode | pi |
 |---|---|---|---|---|---|
-| Stack / footprint | Rust, ~4.8M bin, 13 deps | Node/TS | Rust | TS/Bun + Go TUI | TS |
+| Stack / footprint | Rust, ~5.1M bin, 14 deps | Node/TS | Rust | TS/Bun + Go TUI | TS |
 | Providers | GLM/Kimi/MiniMax + any OpenAI-compat | Anthropic | OpenAI | 75+ | multi |
 | Tools | 17, all bounded | ~15 | shell+patch | ~12 + LSP | 8 + ext |
 | Web fetch | ✅ | ✅ | ✅ | ✅ | ext |

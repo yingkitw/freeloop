@@ -46,6 +46,14 @@ agent-client-protocol = { version = "5", default-features = false, features = ["
 anyhow = "1"
 crossterm = "0.29"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+# Already in the lockfile via reqwest → url → idna. `=1.1.0` selects the
+# unicode-rs backend instead of the default 1.2.x ICU4X stream — drops the
+# ~25-crate icu_*/zerovec/yoke stack and its slow-to-compile data tables.
+# Runtime IDNA perf is irrelevant here (a handful of ASCII API URLs per
+# process). This manifest pin is the adapter crate's documented selection
+# mechanism (README: "the top level Cargo.lock to choose"); 1.0.0 is a stub
+# that breaks non-ASCII hosts — never go there.
+idna_adapter = "=1.1.0"
 # `rustls-no-provider` + direct `rustls`(ring) dep: avoids reqwest's default
 # `__rustls-aws-lc-rs` (C/C++ aws-lc-sys build — slower to build, bigger binary).
 # The provider still must be installed once per process before any reqwest
