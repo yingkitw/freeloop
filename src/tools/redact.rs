@@ -219,8 +219,51 @@ mod tests {
     fn untag_is_a_noop_without_placeholders_or_disk_matches() {
         let (out, n) = untag_secrets("plain disk", "content with [REDACTED:abcd1234]");
         assert_eq!(n, 0);
-        assert!(out.contains("[REDACTED:abcd1234]"), "unresolvable tag stays literal");
+        assert!(
+            out.contains("[REDACTED:abcd1234]"),
+            "unresolvable tag stays literal"
+        );
         assert_eq!(untag_secrets("x=1", "no markers here").1, 0);
+    }
+
+    #[test]
+    fn boundary_lengths_redact_exactly_at_minimums() {
+        // Minimums are part of the contract: a token shorter than the minimum
+        // stays literal (false-positive guard), one at the minimum redacts.
+        assert!(
+            !redact_line("Authorization: Bearer abcdefghijk").contains("[REDACTED:"),
+            "11-char bearer token stays literal"
+        );
+        assert!(
+            redact_line("Authorization: Bearer abcdefghijkl").contains("[REDACTED:"),
+            "exactly-12 bearer token redacts"
+        );
+        assert!(!redact_line("k=sk-1234567").contains("[REDACTED:"));
+        assert!(redact_line("k=sk-12345678").contains("[REDACTED:"));
+    }
+
+    #[test]
+    fn tag_hash_is_pinned_stable_forever() {
+        // Golden FNV-1a pin: placeholders must resolve identically across
+        // process restarts and versions (write-back restore depends on it) —
+        // determinism-vs-itself tests cannot catch constant mutations.
+        assert_eq!(tagged("sk-abcdefgh"), "[REDACTED:290ffed2]");
+    }
+
+    #[test]
+    fn env_secret_keywords_each_redact_and_plain_keys_stay() {
+        for key in ["SECRET", "PASSWORD", "PRIVATE_KEY", "API_KEY", "TOKEN"] {
+            let line = format!("{key}=supersecretvalue123");
+            assert!(
+                redact_line(&line).contains("[REDACTED:"),
+                "{key} arm must redact: {line}"
+            );
+        }
+        assert_eq!(
+            redact_line("DEBUG=1"),
+            "DEBUG=1",
+            "non-secret key stays literal"
+        );
     }
 
     #[test]

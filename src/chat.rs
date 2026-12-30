@@ -150,7 +150,11 @@ impl ApiMessage {
         }
     }
 
-    pub fn tool_result(id: impl Into<String>, name: impl Into<String>, body: impl Into<String>) -> Self {
+    pub fn tool_result(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        body: impl Into<String>,
+    ) -> Self {
         Self {
             role: ApiRole::Tool,
             content: Some(serde_json::Value::String(body.into())),
@@ -307,11 +311,59 @@ mod tests {
         assert_eq!(super::fmt_elapsed(0), "0ms");
         assert_eq!(super::fmt_elapsed(999), "999ms");
         assert_eq!(super::fmt_elapsed(1_000), "1.0s");
-        assert_eq!(super::fmt_elapsed(59_950), "60.0s");
+        // Boundary pins: 59_999 renders identically under < and <=, so only the
+        // exact minute value distinguishes the operators (mutation-testing).
+        assert_eq!(super::fmt_elapsed(59_999), "60.0s");
+        assert_eq!(super::fmt_elapsed(60_000), "1m00s");
         assert_eq!(super::fmt_elapsed(125_000), "2m05s");
     }
 
     use super::*;
+
+    #[test]
+    fn pending_flag_is_skipped_when_false_and_kept_when_true() {
+        // skip_serializing_if = is_false is a wire/session-compactness contract:
+        // `pending` must appear only when true (mutation kills: always-true,
+        // always-false, deleted negation all shift which values serialize).
+        let mut msg = UiMessage::tool_result("grep", "{}", "out", None);
+        let wire = serde_json::to_string(&msg).unwrap();
+        assert!(
+            !wire.contains("\"pending\""),
+            "false must be skipped: {wire}"
+        );
+        msg.pending = true;
+        let wire = serde_json::to_string(&msg).unwrap();
+        assert!(
+            wire.contains("\"pending\":true"),
+            "true must serialize: {wire}"
+        );
+        let back: UiMessage = serde_json::from_str(&wire).unwrap();
+        assert!(back.pending, "round-trip restores the running marker");
+    }
+
+    #[test]
+    fn is_tool_block_requires_both_role_and_call() {
+        // Truth table: exactly role == Tool AND tool_call.is_some() — the ||
+        // mutation would render user messages with stale calls, or bare tool
+        // results, as collapsible tool blocks.
+        let mut m = UiMessage::tool_result("grep", "{}", "out", None);
+        assert!(m.is_tool_block());
+        m.tool_call = None;
+        assert!(
+            !m.is_tool_block(),
+            "tool role without a call is not a tool block"
+        );
+        let mut u = UiMessage::with_role(UiRole::User, "hi");
+        assert!(!u.is_tool_block());
+        u.tool_call = Some(ToolCallUi {
+            name: "x".into(),
+            arguments: "{}".into(),
+        });
+        assert!(
+            !u.is_tool_block(),
+            "a call on a non-tool role is not a tool block"
+        );
+    }
 
     #[test]
     fn reasoning_content_is_receive_only() {

@@ -33,3 +33,17 @@ cargo test verify::
 11. **`append_digest_to_system`** — the rolling digest is an *idempotent projection* over the wire system prompt: injecting the same digest twice yields the same string (never stacks — the digest is rebuilt fresh per request), the base prompt is preserved as a prefix, and non-empty digests land under the `[earlier conversation digest]` header (proptest, `prop_append_digest_to_system_is_an_idempotent_projection`).
 
 When adding a new invariant, extend this list, add a `proof::verify` harness where the function is pure, and add a proptest where I/O is required.
+
+## Layer 3 — mutation testing (cargo-mutants)
+
+Proofs and properties state the invariant; mutation testing checks the test suite would *notice its absence*. Scope runs to the files backing the invariants above — never the whole crate:
+
+```bash
+cargo mutants -j 4 \
+  --file 'src/tools/mod.rs' --file 'src/tools/shell.rs' --file 'src/tools/redact.rs' \
+  --file 'src/policy.rs' --file 'src/mcp/mod.rs' --file 'src/config/mod.rs' --file 'src/chat.rs'
+```
+
+Run 2026-12-30: 325 mutants in 18m — 20 caught, 305 unviable (FnValue mutations on constructors without a `Default` derive: does not compile, no signal — expected noise for this code style), **0 missed**. Before the boundary/golden kills below, a partial run showed ~36% survival on `chat.rs` (5/14 missed): the `is_false` skip-serializing contract, the `fmt_elapsed` minute boundary (a vacuous test pinned `59_950`, which renders identically under `<` and `<=`), and the `is_tool_block` truth table. Killing tests added: exact-minimum token lengths in `redact.rs` (11/12 bearer, 7/8 `sk-`), golden FNV tag pin (`tagged("sk-abcdefgh") == "[REDACTED:290ffed2]"`), per-keyword env-secret arms + non-secret negative, CSI final-byte endpoints `@`/`~`, malformed-OSC swallow pin, `pending` serialize/omit/round-trip contract.
+
+Judge runs by *missed* count on viable mutants, not by kill totals. Predict survivors by reading the scoped functions before results land — a run without a compared prediction list is wasted compute (distilled into the global `mutation-testing` skill).

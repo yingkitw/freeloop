@@ -83,8 +83,12 @@ pub fn run_command(
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let (out, out_trunc) = out_rd.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
-    let (err, err_trunc) = err_rd.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
+    let (out, out_trunc) = out_rd
+        .map(|h| h.join().unwrap_or_default())
+        .unwrap_or_default();
+    let (err, err_trunc) = err_rd
+        .map(|h| h.join().unwrap_or_default())
+        .unwrap_or_default();
     let out = strip_ansi(&String::from_utf8_lossy(&out));
     let err = strip_ansi(&String::from_utf8_lossy(&err));
 
@@ -324,6 +328,16 @@ mod tests {
         );
         assert!(!escape_controls("a\tb\u{1b}c").contains('\u{1b}'));
         assert_eq!(strip_ansi("t\u{1b}]8;;u\u{1b}\\z"), "tz"); // OSC…ESC-backslash
+        // Range and terminator endpoints (mutation-testing pins):
+        // '@' and '~' are the CSI final-byte range endpoints — a bound shifted
+        // by one only changes behavior at the edges.
+        assert_eq!(strip_ansi("\u{1b}[@x"), "x");
+        assert_eq!(strip_ansi("\u{1b}[3~y"), "y");
+        // ESC *not* followed by '\' must not terminate an OSC — `&&` → `||`
+        // survives any ESC\ test (same break point); only a sequence after the
+        // ESC distinguishes: a CSI opening inside a malformed OSC must stay
+        // swallowed, not be resurrected by the outer parser.
+        assert_eq!(strip_ansi("t\u{1b}]8;;u\u{1b}[3mz"), "t"); // malformed OSC: CSI inside stays swallowed
         assert_eq!(strip_ansi("p\u{1b}cq"), "pq"); // two-char ESC c
         assert_eq!(strip_ansi("end\u{1b}"), "end"); // trailing lone ESC
     }
@@ -383,7 +397,11 @@ mod tests {
         let t = std::time::Instant::now();
         let err = run_command(&dir, args, &policy, true, Some(&rx)).unwrap_err();
         assert!(err.to_string().contains("interrupted"), "{err:#}");
-        assert!(t.elapsed() < Duration::from_secs(5), "took {:?}", t.elapsed());
+        assert!(
+            t.elapsed() < Duration::from_secs(5),
+            "took {:?}",
+            t.elapsed()
+        );
     }
 
     /// A timed-out command must kill its whole process group — a `sleep`

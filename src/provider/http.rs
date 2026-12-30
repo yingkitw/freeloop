@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::StatusCode;
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
 
 #[derive(Clone, Copy, Debug)]
 pub struct HttpRetryOptions {
@@ -110,8 +110,9 @@ fn coding_plan_retry_url(url: &str) -> Option<String> {
 /// pays one wasted 429 + retry on EVERY turn; memoized per process (keyed by
 /// the full request URL, so two providers can't interfere) the cost is one
 /// per session. Populated only after a real 2xx — never from a guess.
-static CODING_HOSTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
-    std::sync::OnceLock::new();
+static CODING_HOSTS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, String>>,
+> = std::sync::OnceLock::new();
 
 fn remember_coding_host(url: &str, alt: &str) {
     CODING_HOSTS
@@ -164,7 +165,11 @@ pub fn retriable_error(err: &reqwest::Error) -> bool {
 const MAX_RETRY_AFTER_SECS: u64 = 30;
 
 fn retry_after_delay(resp: &reqwest::Response) -> Option<Duration> {
-    let raw = resp.headers().get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
+    let raw = resp
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?;
     let secs = raw.trim().parse::<u64>().ok()?.min(MAX_RETRY_AFTER_SECS);
     Some(Duration::from_secs(secs))
 }
@@ -230,8 +235,7 @@ pub async fn post_json_with_retry<T: serde::Serialize + ?Sized>(
         match sent {
             Ok(resp) => {
                 let status = resp.status();
-                if status.is_success() || !retriable_status(status) || attempt + 1 >= max_attempts
-                {
+                if status.is_success() || !retriable_status(status) || attempt + 1 >= max_attempts {
                     return Ok(resp);
                 }
                 // Provider hint wins over our exponential guess.
@@ -259,8 +263,8 @@ pub async fn post_json_with_retry<T: serde::Serialize + ?Sized>(
                     // Name the cause and keep the provider's own message —
                     // a new billing wording still lands in the transcript
                     // where the user can act on it (top up / switch model).
-                    let msg = api_error_message(&err_body)
-                        .unwrap_or_else(|| err_body.trim().to_string());
+                    let msg =
+                        api_error_message(&err_body).unwrap_or_else(|| err_body.trim().to_string());
                     let msg: String = msg.chars().take(200).collect();
                     let both = if tried_coding {
                         " (tried both the pay-as-you-go and GLM Coding Plan hosts)"
@@ -336,17 +340,13 @@ async fn body_capped(mut resp: reqwest::Response, max: usize) -> Result<String> 
 /// Falls back to `None` so callers show the (capped) raw body.
 pub(crate) fn api_error_message(body: &str) -> Option<String> {
     let doc: serde_json::Value = serde_json::from_str(body).ok()?;
-    let str_at = |v: &serde_json::Value| {
-        v.as_str()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-    };
+    let str_at = |v: &serde_json::Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
     if let Some(err) = doc.get("error") {
         if let Some(s) = str_at(err) {
             return Some(s);
         }
         for key in ["message", "msg", "detail"] {
-            if let Some(s) = err.get(key).and_then(&str_at) {
+            if let Some(s) = err.get(key).and_then(str_at) {
                 return Some(s);
             }
         }
@@ -409,7 +409,10 @@ mod tests {
             Some("https://open.bigmodel.cn/api/coding/paas/v4/chat/completions")
         );
         // Unsuffixed base (custom gateway path) has nothing to rewrite.
-        assert_eq!(coding_plan_retry_url("https://api.z.ai/v4/chat/completions"), None);
+        assert_eq!(
+            coding_plan_retry_url("https://api.z.ai/v4/chat/completions"),
+            None
+        );
     }
 
     #[test]
