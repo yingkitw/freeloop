@@ -336,9 +336,12 @@ impl AppConfig {
                 .clone()
                 .or_else(|| project.as_ref().and_then(|f| f.weak_model.clone()))
                 .or_else(|| file.as_ref().and_then(|f| f.weak_model.clone())),
-            thinking: project
-                .as_ref()
-                .and_then(|f| f.thinking.clone())
+            // CLI beats the project overlay beats the global file (same
+            // precedence as fallback_model/weak_model).
+            thinking: flags
+                .thinking
+                .clone()
+                .or_else(|| project.as_ref().and_then(|f| f.thinking.clone()))
                 .or_else(|| file.as_ref().and_then(|f| f.thinking.clone())),
             base_url,
             api_key,

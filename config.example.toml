@@ -6,6 +6,7 @@ model = ""                  # empty = provider default
 # weak_model = ""           # cheaper model for read-only steps; escalates to `model` on write/exec
 # thinking = "high"         # sent verbatim as `reasoning_effort` (low|medium|high);
                            # providers without support may ignore or reject it — opt-in
+                           # `/effort [level|off]` overrides per session; `--thinking` presets for exec
 base_url = ""               # empty = built-in default
 workdir = "."               # agent file/shell scope
 

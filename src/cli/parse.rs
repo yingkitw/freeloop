@@ -138,6 +138,10 @@ impl Cli {
                         "--weak-model <WEAK_MODEL>",
                     )?;
                 }
+                "thinking" => {
+                    let v = text_value(args, &mut i, inline, "--thinking <THINKING>")?;
+                    once(&mut f.thinking, v, bin, TOP_USAGE, "--thinking <THINKING>")?;
+                }
                 "read-only" => {
                     flag_once(&mut f.read_only, inline, bin, TOP_USAGE, "", "--read-only")?
                 }
@@ -258,6 +262,7 @@ impl Cli {
                 model: f.model,
                 fallback_model: f.fallback_model,
                 weak_model: f.weak_model,
+                thinking: f.thinking,
                 read_only: f.read_only,
                 trust: f.trust,
                 add_dir: f.add_dir,

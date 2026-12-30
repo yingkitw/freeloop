@@ -4,8 +4,6 @@ Open work only. Completed items and session narratives live in `docs/CHANGELOG.m
 
 ## Backlog (unprioritized ideas — not commitments)
 
-- **`/effort` slash command + exec `--thinking` flag (intel round 14, 2026-12-30 — CC `/effort` + Shift+Up/Down, Codex `--effort` on exec/review 0.180)**: reasoning effort is currently config-file-only (`thinking` → `reasoning_effort` sent verbatim); both major peers now ship mid-session overrides. Lean shape: `/effort high|medium|low|off` mutates the agent's effective effort for subsequent requests (session-scoped, `/model`-adjacent), `freeloop exec --thinking <v>` flags it for headless runs. README/SPEC slash tables + docs_sync in the same commit.
-
 - **Background sub-agents** — opencode v2.3 style: `spawn_agent` returns immediately, children report when idle, parent keeps working. Real machinery (job table, report channel, turn interleave) — v2, not lean-now.
 - **Timeout→background** — a command hitting `timeout_secs` keeps running and reports later instead of pgkill. Needs the same job table; our kill contract is deliberate and safer as default — flag-gated at most.
 - **Sandbox escalation** — codex "Elevated Sandbox": a denied command re-runnable once outside confinement with approval. Needs a second approval lane + audit trail; sandbox denial is currently terminal by design.

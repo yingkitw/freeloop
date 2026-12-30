@@ -161,7 +161,7 @@ fn acp_v1_full_session_lifecycle() {
         .expect("available commands array");
     assert_eq!(
         cmds.len(),
-        15,
+        16,
         "carried built-ins + no project files: {cmds:?}"
     );
     assert!(

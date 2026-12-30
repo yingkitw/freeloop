@@ -49,6 +49,10 @@ pub const BUILTINS: &[Builtin] = &[
     builtin("diff", "summarize file changes made this session"),
     builtin("doctor", "run local environment checks"),
     builtin(
+        "effort",
+        "show or set reasoning effort (/effort [level|off]; sent verbatim as reasoning_effort)",
+    ),
+    builtin(
         "fork",
         "checkpoint this session as a named fork (/fork [name])",
     ),
@@ -154,6 +158,24 @@ pub async fn run(b: &Builtin, args: &str, ctx: Ctx<'_>) -> Result<String> {
             let file = crate::session::fork(&agent, ctx.workdir, name)?;
             let slug = file.trim_end_matches(".json");
             format!("session forked → {slug}")
+        }
+        "effort" => {
+            let a: Vec<&str> = args.split_whitespace().collect();
+            let mut g = ctx.agent.lock().await;
+            match a.first() {
+                None => format!(
+                    "reasoning effort: {} — /effort [level|off] sets it; sent verbatim as `reasoning_effort`",
+                    g.thinking.as_deref().unwrap_or("provider default")
+                ),
+                Some(&v) if v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("none") => {
+                    g.thinking = None;
+                    "reasoning effort cleared — provider default applies".to_string()
+                }
+                Some(&v) => {
+                    g.thinking = Some(v.to_string());
+                    format!("reasoning effort set to `{v}` — sent verbatim as `reasoning_effort`")
+                }
+            }
         }
         "model" => model_cmd(args, &ctx).await?,
         "memory" => {

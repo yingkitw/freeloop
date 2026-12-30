@@ -34,6 +34,10 @@ const COMMANDS: &[(&str, &str)] = &[
         "list/switch model — fetches /models per keyed provider",
     ),
     (
+        "effort",
+        "show or set reasoning effort (/effort [level|off]; sent verbatim as reasoning_effort)",
+    ),
+    (
         "memory",
         "remember/search/delete project or global memories",
     ),
@@ -354,6 +358,26 @@ pub fn run_slash(line: &str, agent: &mut Agent, app: &mut App) -> SlashAction {
                     app.config.base_url
                 )),
                 Err(e) => agent.push_error(format!("{e:#}")),
+            }
+            SlashAction::Handled
+        }
+        "effort" => {
+            let args: Vec<&str> = line.split_whitespace().skip(1).collect();
+            match args.first() {
+                None => agent.push_system(format!(
+                    "reasoning effort: {} — /effort [level|off] sets it; sent verbatim as `reasoning_effort`",
+                    agent.thinking.as_deref().unwrap_or("provider default")
+                )),
+                Some(&v) if v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("none") => {
+                    agent.thinking = None;
+                    agent.push_system("reasoning effort cleared — provider default applies");
+                }
+                Some(&v) => {
+                    agent.thinking = Some(v.to_string());
+                    agent.push_system(format!(
+                        "reasoning effort set to `{v}` — sent verbatim as `reasoning_effort`"
+                    ));
+                }
             }
             SlashAction::Handled
         }
@@ -924,6 +948,21 @@ mod tests {
     #[test]
     fn quiet_listed_for_docs_sync() {
         assert!(COMMANDS.iter().any(|(n, _)| *n == "quiet"));
+    }
+
+    #[test]
+    fn effort_sets_shows_and_clears() {
+        let (dir, mut app, mut agent) = fixture::build("effort");
+        run_slash("/effort", &mut agent, &mut app);
+        assert!(agent.thinking.is_none(), "config default in fixture");
+        assert!(last_ui_content(&agent).contains("provider default"));
+        run_slash("/effort high", &mut agent, &mut app);
+        assert_eq!(agent.thinking.as_deref(), Some("high"));
+        assert!(last_ui_content(&agent).contains("sent verbatim"));
+        run_slash("/effort off", &mut agent, &mut app);
+        assert!(agent.thinking.is_none());
+        assert!(last_ui_content(&agent).contains("provider default applies"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -29,6 +29,8 @@ const GLOBAL_OPTIONS: &str = concat!(
     "          Secondary model retried once when the primary errors mid-turn\n",
     "      --weak-model <WEAK_MODEL>\n",
     "          Cheaper model used for read-only steps; escalates to `model` on write/exec\n",
+    "      --thinking <THINKING>\n",
+    "          Reasoning effort sent verbatim as `reasoning_effort` (low|medium|high; provider-specific)\n",
     "      --read-only\n",
     "          Plan mode — deny file edits and shell commands (read/search tools only)\n",
     "      --trust\n",
@@ -148,6 +150,9 @@ pub struct ModelFlags {
     /// Cheaper model used for read-only steps; escalates to `model` on write/exec
     pub weak_model: Option<String>,
 
+    /// `reasoning_effort` request field, sent verbatim (`--thinking`)
+    pub thinking: Option<String>,
+
     /// Plan mode — deny file edits and shell commands (read/search tools only)
     pub read_only: bool,
 
@@ -186,6 +191,7 @@ struct Flags {
     model: Option<String>,
     fallback_model: Option<String>,
     weak_model: Option<String>,
+    thinking: Option<String>,
     read_only: bool,
     trust: bool,
     add_dir: Vec<PathBuf>,
@@ -300,6 +306,8 @@ mod tests {
             "fb",
             "--weak-model",
             "w",
+            "--thinking",
+            "high",
             "--base-url",
             "http://x",
             "--workdir",
@@ -316,6 +324,7 @@ mod tests {
         ]);
         assert_eq!(cli.model.fallback_model.as_deref(), Some("fb"));
         assert_eq!(cli.model.weak_model.as_deref(), Some("w"));
+        assert_eq!(cli.model.thinking.as_deref(), Some("high"));
         assert_eq!(cli.model.base_url.as_deref(), Some("http://x"));
         assert_eq!(cli.model.workdir, PathBuf::from("/tmp/w"));
         assert_eq!(cli.model.glm_api_key.as_deref(), Some("g"));
